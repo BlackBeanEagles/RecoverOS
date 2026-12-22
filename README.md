@@ -21,7 +21,8 @@ Copy .env.example to .env.local on a fresh clone. Keep this file local. Generate
 | APP_SECRET | At least 32 random characters. Encrypts stored tenant keys. |
 | TMS_API_KEY | Operations tenant. Other evaluation keys are isolated. |
 | ENABLE_EVAL | Set to 1 to expose the required test routes. |
-| POLL | Set to 1 for background page scans in the persistent Node process. Manual sync is the default. |
+| POLL | Set to 1 for background page scans in the persistent Node process. The hosted worker runs on Vercel Schedules every 15 minutes with Hobby jitter. |
+| SEMANTIC_AI | Set to 1 to use the embedded multilingual encoder. Prepare the weights with npm run prepare:ai before local use. |
 | LOCAL_MODEL | Optional Ollama model on loopback port 11434. Tested locally with gemma3:4b. Start Ollama first. Rules remain available if the model is absent. |
 | WEBHOOK_SECRET | Random path segment for POST /hooks/{secret}. Register an HTTPS URL at /v1/webhooks. Requires an AWB in the body, data or payload. Confirm the sender's envelope when deploying. |
 | OPS_PASSWORD | Basic authentication for user ops. Required outside loopback. Use TLS. |
@@ -52,7 +53,7 @@ POST JSON with Content-Type application/json. Evaluation work finishes before th
 GET /api/overview?source=pilot or live returns the operator cohort. GET /api/case?source=pilot&id=… returns context, messages, actions and timeline. POST the same URL with op and optional text for start, reply, take, resume, send, reject, propose, approve, refresh, close or cost.
 
 ## Engineering
-Next.js static export, React, TypeScript, Tailwind, Radix and shadcn-style Button, Recharts, Node HTTP, SQLite WAL, Zod, optional Ollama. See [architecture](ARCHITECTURE.md), [discovery](DISCOVERY.md), [testing](TESTING.md), and [Vercel deployment](DEPLOYMENT.md).
+Next.js static export, React, TypeScript, Tailwind, Radix and shadcn-style Button, Recharts, Node HTTP, SQLite WAL, Zod, embedded MiniLM inference and optional local Ollama. See [architecture](ARCHITECTURE.md), [discovery](DISCOVERY.md), [testing](TESTING.md), and [Vercel deployment](DEPLOYMENT.md).
 
 ## Boundaries
 This is a pilot. There is no outbound WhatsApp or voice subscription, public account management, carrier delivery guarantee or trained predictive model. Pilot PIN checks cover format only. Gold metrics use repeated supplied examples and a fixed Monday. No real operating costs, incremental outcomes or live success rates are inferred. The operations account is shared. Customer chat text and corrected addresses remain in the private database for operator review. Put access control, retention, load testing and a managed transactional database in place before real customer traffic.

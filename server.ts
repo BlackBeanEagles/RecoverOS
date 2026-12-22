@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { enabled as semanticEnabled, classify, modelName } from "./semantic.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve, extname, sep } from "node:path";
 import { z } from "zod";
@@ -116,7 +117,9 @@ export async function handler(
       res.end(readFileSync("customer.html"));
       return;
     }
-    if (path === "/api/chat" && post) {
+    if ((path === "/api/chat" || path === "/api/chat/history") && post) {
+      if (path === "/api/chat/history" && data.text !== undefined)
+        return reply({}, 400);
       const id = z.string().uuid().parse(data.id),
         c = get(id);
       if (!c || !c.contact || !["pilot", main].includes(c.tenant))
@@ -156,6 +159,10 @@ export async function handler(
       return;
     }
     const t = url.searchParams.get("source") === "live" ? main : "pilot";
+    if (path === "/api/interpret" && post) {
+      const result = await classify(input.parse(data.text), "desk");
+      return reply(result || { intent: "other", engine: "Rules" });
+    }
     if (path === "/api/overview") {
       const cases = all(
         `SELECT c.id,c.awb,c.city,c.reason,c.brand,c.language,c.stage,c.mode,c.courier,c.at,c.deadline,c.attempt,c.contact,c.reply,c.closed,c.owner,c.received,c.status,
@@ -177,7 +184,10 @@ export async function handler(
         live: !!main,
         poll: env.POLL === "1",
         eval: env.ENABLE_EVAL === "1",
-        model: !!env.LOCAL_MODEL,
+        model: semanticEnabled() ? modelName : env.LOCAL_MODEL || null,
+        checkpoint: one(
+          "SELECT due,body FROM background_jobs WHERE id='checkpoint'",
+        ),
         job: one("SELECT * FROM background_jobs WHERE id='poll'"),
         costs: all(
           "SELECT m.cid,m.category,m.cost FROM recovery_metrics m JOIN cases c ON c.id=m.cid WHERE c.tenant=?",

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { classify, enabled as semanticEnabled } from "./semantic.ts";
 export type Context = {
   lang?: string;
   intent?: string;
@@ -186,6 +187,17 @@ const extraction = z
   })
   .strict();
 async function suggest(text: string) {
+  if (semanticEnabled()) {
+    const result = await classify(text, "chat");
+    if (result) {
+      const slot = /tonight|tonite/i.test(text) ? "evening" : "unknown";
+      return extraction.parse({
+        intent: result.intent,
+        slot,
+        offset: slot === "evening" ? 0 : -1,
+      });
+    }
+  }
   if (!process.env.LOCAL_MODEL) return;
   try {
     const r = await fetch("http://127.0.0.1:11434/api/generate", {
@@ -473,7 +485,8 @@ export async function decide(
     return reply("reattempt", "confirm", " · " + v.date + " / " + v.slot);
   }
   const hint = await suggest(input);
-  a.confidence = "Clarify";
+  a.confidence =
+    hint && semanticEnabled() ? "MiniLM · " + hint.intent : "Clarify";
   a.model = hint ? JSON.stringify(hint) : undefined;
   if (
     hint?.intent === "delivery" &&
@@ -489,7 +502,9 @@ export async function decide(
     };
     a.proposal = "reattempt";
     a.ready = true;
-    a.confidence = "Local model · confirm";
+    a.confidence = semanticEnabled()
+      ? "MiniLM · confirm"
+      : "Local model · confirm";
     return reply(
       "reattempt",
       "confirm",

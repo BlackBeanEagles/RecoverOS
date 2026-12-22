@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync, gunzipSync } from "node:zlib";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { db, reopen, seed } from "./db.ts";
+import { db, reopen, seed, one } from "./db.ts";
 import { handler } from "./server.ts";
 import { tick } from "./workflow.ts";
 
@@ -19,7 +19,11 @@ async function read(): Promise<Snapshot> {
   if (r.statusCode !== 200) throw Error("Snapshot unavailable");
   return {
     bytes: Buffer.from(await new Response(r.stream).arrayBuffer()),
-    etag: r.blob.etag,
+    // A compressed private GET wraps the storage revision in a weak HTTP validator.
+    etag:
+      r.headers.get("content-encoding") && r.blob.etag.startsWith("W/")
+        ? r.blob.etag.slice(2)
+        : r.blob.etag,
   };
 }
 async function persist(bytes: Buffer, etag?: string) {
@@ -41,6 +45,7 @@ async function serve(req: IncomingMessage, res: ServerResponse) {
   const remote =
     path.startsWith("/api/eval/") ||
     path === "/api/chat" ||
+    path === "/api/chat/history" ||
     path.startsWith("/hooks/") ||
     path === "/api/tick";
   if (
@@ -65,7 +70,18 @@ async function serve(req: IncomingMessage, res: ServerResponse) {
     return;
   }
   let snap = await read();
-  const write = req.method === "POST" || path === "/api/tick" || !snap.etag;
+  const scheduled = path === "/api/tick";
+  // Scheduled scans use optimistic commit. A simultaneous writer wins;
+  // mismatched versions are never overwritten.
+  const write =
+    (req.method === "POST" &&
+      !["/api/interpret", "/api/chat/history"].includes(path)) ||
+    !snap.etag;
+  if (scheduled && snap.bytes.readDoubleBE(0) > Date.now()) {
+    res.writeHead(409);
+    res.end();
+    return;
+  }
   if (write) {
     for (let i = 0; ; i++) {
       if (snap.bytes.readDoubleBE(0) < Date.now()) {
@@ -92,6 +108,16 @@ async function serve(req: IncomingMessage, res: ServerResponse) {
       writeFileSync(file, gunzipSync(snap.bytes.subarray(8)));
     reopen(file);
     if (snap.bytes.length === 8) seed();
+    const fingerprint = () =>
+      JSON.stringify(
+        one(
+          "SELECT (SELECT max(id) FROM shipment_timeline) ledger,(SELECT max(id) FROM action_attempts) attempts,(SELECT count(*) FROM conversations) cases",
+        ),
+      );
+    const before = scheduled ? fingerprint() : "";
+    const checkpoint = scheduled
+      ? one("SELECT due FROM background_jobs WHERE id='checkpoint'")?.due || 0
+      : 0;
     const output = {
       setHeader: (k: string, v: string) => (headers[k] = v),
       writeHead: (s: number, h: any) => {
@@ -108,8 +134,11 @@ async function serve(req: IncomingMessage, res: ServerResponse) {
       cfg.TICK_ON_WRITE === "1"
     )
       await tick().catch(() => {});
+    const changed =
+      scheduled &&
+      (fingerprint() !== before || Date.now() - checkpoint >= 3600000);
     db.close();
-    if (write)
+    if (write || changed)
       await persist(
         Buffer.concat([Buffer.alloc(8), gzipSync(readFileSync(file))]),
         snap.etag,

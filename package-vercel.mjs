@@ -44,6 +44,16 @@ if (process.env.INCLUDE_PILOT === "1" && existsSync("data/ndr_events.jsonl")) {
   writeFileSync("deploy/data/ndr_events.jsonl", safe.join("\n"));
   files.push("data/ndr_events.jsonl");
 }
+mkdirSync("deploy/model", { recursive: true });
+for (const name of ["tokenizer.json", "tokenizer_config.json", "vectors.json"])
+  copyFileSync("storage/minilm/" + name, "deploy/model/" + name);
+for (const name of ["ort.wasm.bundle.min.mjs", "ort-wasm-simd-threaded.wasm"])
+  copyFileSync(
+    "node_modules/onnxruntime-web/dist/" + name,
+    "deploy/model/" + name,
+  );
+copyFileSync("fetch-model.mjs", "deploy/fetch-model.mjs");
+files.push("model/**");
 await build({
   entryPoints: ["cloud.ts"],
   outfile: "deploy/api/index.mjs",
@@ -68,6 +78,14 @@ writeFileSync(
       framework: null,
       cleanUrls: true,
       outputDirectory: "public",
+      buildCommand: "node fetch-model.mjs",
+      schedules: {
+        "recoveros-poll": {
+          path: "/api/tick",
+          schedule: "*/15 * * * *",
+          requestMethod: "GET",
+        },
+      },
       functions: {
         "api/index.mjs": {
           maxDuration: 120,

@@ -111,7 +111,7 @@
         loading = true;
         button.disabled = true;
         try {
-          const r = await fetch("/api/chat", {
+          const r = await fetch(text ? "/api/chat" : "/api/chat/history", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ id, text }),
@@ -164,7 +164,7 @@
         e.preventDefault();
         if (input.value.trim()) load(input.value);
       };
-      const timer = setInterval(() => load(), 5000);
+      const timer = setInterval(() => {if(!document.hidden)load()}, 15000);
       load();
     </script>
   </body>

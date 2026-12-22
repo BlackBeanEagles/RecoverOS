@@ -26,8 +26,8 @@ await build({
         b.onLoad({ filter: /.*/, namespace: "mock" }, () => ({
           contents: `
  let bytes=null,etag=0
- export async function get(){return bytes?{statusCode:200,blob:{etag},stream:new Response(bytes).body}:null}
- export async function put(name,b,o){if(bytes&&o.ifMatch!==etag)throw Error('Conflict');bytes=Buffer.from(b);return {etag:++etag}}
+ export async function get(){return bytes?{statusCode:200,headers:new Headers({'content-encoding':'br'}),blob:{etag:'W/'+etag},stream:new Response(bytes).body}:null}
+ export async function put(name,b,o){if(bytes&&o.ifMatch!==String(etag))throw Error('Conflict');bytes=Buffer.from(b);return {etag:String(++etag)}}
  `,
         }));
       },

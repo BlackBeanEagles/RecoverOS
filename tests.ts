@@ -26,6 +26,15 @@ function sample(n: number) {
   assert.equal(id, ingest("pilot", event));
   return id;
 }
+const { tx } = await import("./db.ts");
+const batch = tx(() => {
+  const id = sample(99);
+  start(id);
+  return id;
+});
+assert.equal(get(batch).stage,"Waiting");
+assert.throws(()=>tx(()=>{start(sample(98));throw Error("Rollback")}));
+assert.equal(one("SELECT count(*) n FROM cases WHERE awb='TEST98'").n,0);
 const c = sample(1);
 start(c);
 start(c);

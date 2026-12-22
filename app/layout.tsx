@@ -1,3 +1,4 @@
+import "@fontsource-variable/inter/index.css";
 import "./styles.css";
 export const metadata = {
   title: "RecoverOS | Delivery operations",

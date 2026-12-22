@@ -80,6 +80,8 @@ export function secret(id: string) {
 }
 export const get = (id: string) => one("SELECT * FROM cases WHERE id=?", id);
 export function tx<T>(fn: () => T) {
+  // Batched ingestion owns the transaction, including first contact.
+  if (db.isTransaction) return fn();
   db.exec("BEGIN IMMEDIATE");
   try {
     const r = fn();

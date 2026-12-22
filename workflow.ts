@@ -404,10 +404,32 @@ export function followup(id: string, now = Date.now()) {
       message(id, "Assistant", say(state(id).lang || c.language, "reminder"));
     });
 }
-export async function sync(n = 1) {
+export async function sync(n = 1, scheduled = false) {
   const a = await page(main, n);
+  // Newly created sandbox records append at the end. Cover both edges
+  // on every scheduled run while advancing the historical backfill.
+  const last = Math.ceil(Number(a.total) / 50);
+  const pages = [a];
+  if (scheduled) {
+    for (const index of new Set([
+      1,
+      last,
+      last - 1,
+      n + 1,
+      n + 2,
+      n + 3,
+      n + 4,
+      n + 5,
+      n + 6,
+      n + 7,
+    ])) {
+      if (index > 0 && index !== n && index <= last)
+        pages.push(await page(main, index));
+    }
+  }
+  const next = scheduled ? (n + 8 > last ? 1 : n + 8) : a.next_page;
   tx(() => {
-    for (const event of a.data) {
+    for (const event of pages.flatMap((x) => x.data)) {
       const id = ingest(main, event);
       if (
         !get(id).contact &&
@@ -421,10 +443,10 @@ export async function sync(n = 1) {
       "poll",
       "poll",
       Date.now() + (a.next_page ? 3500 : 120000),
-      String(a.next_page || 1),
+      String(next || 1),
     );
   });
-  return a.next_page;
+  return next;
 }
 export async function webhook(awb: string) {
   const a = await lookup(main, awb);
@@ -469,7 +491,20 @@ export async function tick() {
     }
     if (main && env.POLL === "1") {
       const job = one("SELECT * FROM background_jobs WHERE id='poll'");
-      if (!job || job.due < Date.now()) await sync(Number(job?.body || 1));
+      if (!job || job.due < Date.now() || env.RECOVER_CLOUD) {
+        const next = await sync(Number(job?.body || 1), !!env.RECOVER_CLOUD);
+        run(
+          "INSERT OR REPLACE INTO background_jobs VALUES(?,?,?,?)",
+          "checkpoint",
+          "checkpoint",
+          Date.now(),
+          String(next),
+        );
+        run(
+          "DELETE FROM integration_health WHERE at<?",
+          Date.now() - 7 * 86400000,
+        );
+      }
     }
     const m = one(
       "SELECT c.id FROM cases c LEFT JOIN background_jobs b ON b.id=c.id WHERE stage='Monitoring' AND coalesce(b.due,0)<? ORDER BY b.due LIMIT 1",
