@@ -1,0 +1,271 @@
+import { createServer } from "node:http";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve, extname, sep } from "node:path";
+import { z } from "zod";
+import {
+  env,
+  seed,
+  all,
+  one,
+  run,
+  main,
+  tenant,
+  tx,
+  ingest,
+  get,
+  hash,
+} from "./db.ts";
+import {
+  start,
+  turn,
+  operator,
+  lock,
+  state,
+  tick,
+  sync,
+  webhook,
+} from "./workflow.ts";
+import { lookup, api } from "./tms.ts";
+if (!env.RECOVER_CLOUD) seed();
+const host = env.RECOVER_CLOUD ? "cloud" : env.HOST_BIND || "127.0.0.1",
+  port = Number(env.PORT || 3210);
+if (host !== "127.0.0.1" && !env.OPS_PASSWORD)
+  throw Error("Set OPS_PASSWORD before binding externally");
+const awb = z.string().regex(/^[\w-]{3,80}$/);
+const input = z.string().max(1000);
+const root = resolve("out");
+export async function handler(
+  req: import("node:http").IncomingMessage,
+  res: import("node:http").ServerResponse,
+) {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("X-Frame-Options", "DENY");
+  const reply = (data: any, status = 200) => {
+    res.writeHead(status, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(data));
+  };
+  try {
+    const url = new URL(req.url!, "http://localhost"),
+      path = url.pathname,
+      post = req.method === "POST";
+    if (
+      host === "127.0.0.1" &&
+      !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(req.headers.host || "")
+    )
+      return reply({}, 403);
+    if (
+      req.headers.origin &&
+      new URL(req.headers.origin).host !== req.headers.host
+    )
+      return reply({}, 403);
+    if (!post && req.method !== "GET") return reply({}, 405);
+    let data: any = {};
+    if (post) {
+      if (!req.headers["content-type"]?.includes("application/json"))
+        return reply({}, 415);
+      let body = "";
+      req.setEncoding("utf8");
+      for await (const chunk of req) {
+        body += chunk;
+        if (body.length > 32000) return reply({}, 413);
+      }
+      data = JSON.parse(body);
+    }
+    if (post && path.startsWith("/api/eval/") && env.ENABLE_EVAL === "1") {
+      if (path === "/api/eval/conversations") {
+        const token = z.string().min(6).max(512).parse(data.tms_api_key),
+          t = tenant(token),
+          code = awb.parse(data.awb);
+        const existing = one(
+          "SELECT id FROM cases WHERE tenant=? AND awb=? ORDER BY at DESC LIMIT 1",
+          t,
+          code,
+        );
+        const event = existing ? null : await lookup(t, code);
+        const id = existing?.id || tx(() => ingest(t, event));
+        return reply({
+          conversation_id: id,
+          messages: await lock(id, async () => start(id)),
+        });
+      }
+      const match = path.match(
+        /^\/api\/eval\/conversations\/([\da-f-]+)\/messages$/,
+      );
+      if (match && get(match[1]) && get(match[1]).tenant !== "pilot")
+        return reply({
+          messages: await lock(match[1], () =>
+            turn(match[1], input.parse(data.text)),
+          ),
+        });
+      return reply({}, 404);
+    }
+    if (
+      post &&
+      env.WEBHOOK_SECRET &&
+      path === "/hooks/" + env.WEBHOOK_SECRET &&
+      main
+    ) {
+      const code = awb.parse(data.awb || data.data?.awb || data.payload?.awb);
+      await webhook(code);
+      return reply({ ok: true });
+    }
+    if (path === "/chat" && !post) {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(readFileSync("customer.html"));
+      return;
+    }
+    if (path === "/api/chat" && post) {
+      const id = z.string().uuid().parse(data.id),
+        c = get(id);
+      if (!c || !c.contact || !["pilot", main].includes(c.tenant))
+        return reply({}, 404);
+      if (data.text !== undefined)
+        await lock(id, () => turn(id, input.parse(data.text)));
+      return reply({
+        brand: c.brand,
+        closed: get(id).closed,
+        source: c.tenant === "pilot" ? "Pilot simulation" : "TMS sandbox",
+        messages: all(
+          "SELECT at,actor,text FROM messages WHERE cid=? ORDER BY id",
+          id,
+        ),
+      });
+    }
+    if (
+      path === "/api/tick" &&
+      env.CRON_SECRET &&
+      req.headers.authorization === "Bearer " + env.CRON_SECRET
+    ) {
+      await tick();
+      return reply({ ok: true });
+    }
+    const auth = env.OPS_PASSWORD;
+    if (
+      auth &&
+      req.headers.authorization !==
+        "Basic " + Buffer.from("ops:" + auth).toString("base64")
+    ) {
+      res.setHeader("WWW-Authenticate", 'Basic realm="RecoverOS"');
+      return reply({}, 401);
+    }
+    if (path === "/api/unlock") {
+      res.writeHead(302, { Location: "/" });
+      res.end();
+      return;
+    }
+    const t = url.searchParams.get("source") === "live" ? main : "pilot";
+    if (path === "/api/overview") {
+      const cases = all(
+        `SELECT c.id,c.awb,c.city,c.reason,c.brand,c.language,c.stage,c.mode,c.courier,c.at,c.deadline,c.attempt,c.contact,c.reply,c.closed,c.owner,c.received,c.status,
+ (SELECT state FROM recovery_actions WHERE cid=c.id ORDER BY at DESC LIMIT 1) execution,
+ (SELECT sum(cost) FROM recovery_metrics WHERE cid=c.id) cost,
+ (SELECT count(*) FROM messages WHERE cid=c.id AND actor!='Customer') sent
+ FROM cases c WHERE tenant=? ORDER BY at DESC`,
+        t,
+      );
+      const health = one(
+        "SELECT count(*) calls,sum(code BETWEEN 200 AND 299) success,max(CASE WHEN code BETWEEN 200 AND 299 THEN at END) last,sum(at>?) rpm FROM integration_health WHERE tenant=?",
+        Date.now() - 60000,
+        main,
+      );
+      return reply({
+        cases,
+        health,
+        brands: all("SELECT * FROM brand_configs"),
+        live: !!main,
+        poll: env.POLL === "1",
+        eval: env.ENABLE_EVAL === "1",
+        model: !!env.LOCAL_MODEL,
+        job: one("SELECT * FROM background_jobs WHERE id='poll'"),
+        costs: all(
+          "SELECT m.cid,m.category,m.cost FROM recovery_metrics m JOIN cases c ON c.id=m.cid WHERE c.tenant=?",
+          t,
+        ),
+      });
+    }
+    if (path === "/api/sync" && post && main) {
+      const n = Number(
+        one("SELECT body FROM background_jobs WHERE id='poll'")?.body || 1,
+      );
+      return reply({ next: await sync(n) });
+    }
+    if (path === "/api/brand" && post) {
+      run(
+        "INSERT OR REPLACE INTO brand_configs VALUES(?,?,?)",
+        z.string().max(100).parse(data.brand),
+        z.number().min(0).max(10000).parse(data.rto),
+        Number(z.boolean().parse(data.enabled)),
+      );
+      return reply({ ok: true });
+    }
+    if (path === "/api/case") {
+      const id = url.searchParams.get("id") || "";
+      if (!t || get(id)?.tenant !== t) return reply({}, 404);
+      if (post)
+        await lock(id, async () => {
+          const text = input.parse(data.text || "");
+          if (data.op === "start") start(id);
+          else if (data.op === "reply") await turn(id, text);
+          else if (data.op === "cost")
+            run(
+              "INSERT INTO recovery_metrics VALUES(NULL,?,?,?,?)",
+              id,
+              z
+                .enum(["Messaging", "Model", "Voice", "Human"])
+                .parse(data.category),
+              z.number().min(0).max(100000).parse(data.cost),
+              Date.now(),
+            );
+          else await operator(id, data.op, text);
+        });
+      return reply({
+        context: state(id),
+        messages: all("SELECT * FROM messages WHERE cid=? ORDER BY id", id),
+        timeline: all(
+          "SELECT * FROM shipment_timeline WHERE cid=? ORDER BY id DESC",
+          id,
+        ),
+        actions: all(
+          "SELECT kind,state,at FROM recovery_actions WHERE cid=?",
+          id,
+        ),
+      });
+    }
+    if (path.startsWith("/api/")) return reply({}, 404);
+    const file = resolve(root, "." + (path === "/" ? "/index.html" : path));
+    if (!file.startsWith(root + sep) || !existsSync(file))
+      return reply({}, 404);
+    const mime: Record<string, string> = {
+      ".html": "text/html; charset=utf-8",
+      ".css": "text/css",
+      ".js": "application/javascript",
+      ".woff2": "font/woff2",
+      ".svg": "image/svg+xml",
+      ".ico": "image/x-icon",
+    };
+    res.writeHead(200, {
+      "Content-Type": mime[extname(file)] || "application/octet-stream",
+    });
+    res.end(readFileSync(file));
+  } catch (e) {
+    reply(
+      {
+        error:
+          "Request could not be completed. Check the input, case status and integration health.",
+      },
+      e instanceof z.ZodError ? 400 : 422,
+    );
+  }
+}
+if (!env.RECOVER_CLOUD) {
+  const server = createServer(handler);
+  server.listen(port, host, () =>
+    console.log("RecoverOS listening on " + host + ":" + port),
+  );
+  setInterval(
+    () => tick().catch(() => console.warn("Background sync deferred")),
+    10000,
+  );
+}

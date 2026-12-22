@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>RecoverOS · Delivery chat</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #101829;
+        color: #18243d;
+        font: 16px/1.5 system-ui;
+      }
+      main {
+        max-width: 620px;
+        margin: auto;
+        height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        background: #edf6f3;
+      }
+      header {
+        background: #126358;
+        color: white;
+        padding: 18px 24px;
+      }
+      small {
+        display: block;
+        font-size: 12px;
+        opacity: 0.75;
+      }
+      section {
+        flex: 1;
+        overflow: auto;
+        padding: 20px;
+      }
+      article {
+        background: white;
+        width: fit-content;
+        max-width: 88%;
+        padding: 10px 15px;
+        margin: 12px 0;
+        border-radius: 12px 12px 12px 0;
+        overflow-wrap: anywhere;
+      }
+      .mine {
+        margin-left: auto;
+        background: #d0f9db;
+        border-radius: 12px 12px 0 12px;
+      }
+      form {
+        padding: 12px;
+        display: flex;
+        gap: 8px;
+        background: white;
+      }
+      button,
+      input {
+        padding: 12px;
+        font: inherit;
+        border-radius: 10px;
+        border: 1px solid #ddd;
+        min-width: 0;
+      }
+      input {
+        flex: 1;
+      }
+      button {
+        color: white;
+        background: #126358;
+        cursor: pointer;
+      }
+      footer {
+        text-align: center;
+        background: white;
+        font-size: 12px;
+        padding: 8px;
+        color: #536779;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <b>RecoverOS · Delivery chat</b><small id="brand">Connecting…</small>
+      </header>
+      <section></section>
+      <form>
+        <input
+          maxlength="1000"
+          required
+          placeholder="Type a message…"
+          aria-label="Message"
+        /><button>Send</button>
+      </form>
+      <footer>Send STOP to end messages.</footer>
+    </main>
+    <script>
+      const id = location.hash.slice(1),
+        area = document.querySelector("section"),
+        form = document.querySelector("form"),
+        input = document.querySelector("input"),
+        button = document.querySelector("button");
+      let count = -1,
+        loading = false;
+      async function load(text) {
+        if (loading && !text) return;
+        loading = true;
+        button.disabled = true;
+        try {
+          const r = await fetch("/api/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id, text }),
+          });
+          if (!r.ok) throw Error();
+          const a = await r.json();
+          document.getElementById("brand").textContent =
+            a.brand + " · " + a.source;
+          if (text) input.value = "";
+          if (a.messages.length !== count) {
+            area.replaceChildren();
+            count = a.messages.length;
+            for (const m of a.messages) {
+              const node = document.createElement("article"),
+                label = document.createElement("small");
+              if (m.actor === "Customer") node.className = "mine";
+              label.textContent =
+                (m.actor === "Customer" ? "You" : m.actor) +
+                " · " +
+                new Date(m.at).toLocaleTimeString();
+              node.append(label);
+              for (const part of m.text.split(/(https:\/\/\S+)/g)) {
+                if (part.startsWith("https://") && m.actor === "Assistant") {
+                  const a = document.createElement("a");
+                  a.href = part;
+                  a.rel = "noreferrer";
+                  a.textContent = part;
+                  node.append(a);
+                } else node.append(document.createTextNode(part));
+              }
+              area.append(node);
+            }
+            area.scrollTop = area.scrollHeight;
+          }
+          if (a.closed) {
+            form.style.display = "none";
+            document.querySelector("footer").textContent =
+              "Conversation closed.";
+            clearInterval(timer);
+          }
+        } catch {
+          document.getElementById("brand").textContent =
+            "Unable to load chat. Check your link.";
+        } finally {
+          button.disabled = false;
+          loading = false;
+        }
+      }
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        if (input.value.trim()) load(input.value);
+      };
+      const timer = setInterval(() => load(), 5000);
+      load();
+    </script>
+  </body>
+</html>

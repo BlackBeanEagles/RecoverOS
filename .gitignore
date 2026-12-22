@@ -1,0 +1,16 @@
+node_modules/
+.next/
+out/
+.env*
+!.env.example
+data/
+storage/
+*.log
+*.sqlite*
+*.tsbuildinfo
+*.zip
+*.png
+next-env.d.ts
+
+.vercel/
+deploy/

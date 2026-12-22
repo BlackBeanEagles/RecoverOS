@@ -1,0 +1,10 @@
+# Vercel deployment
+Use Node 24. Run npm ci, npm run build and node package-vercel.mjs. This prepares deploy/ with public static assets, customer chat, an ESM Node function, routes and a 120-second maximum duration. Deploy only this directory as a framework-free project. Do not deploy the Desktop directory. INCLUDE_PILOT=1 during packaging opts into a reduced file with AWB, event fields, city and language only. Keep it private. A fresh empty deployment can use manual sandbox sync instead.
+
+1. Authenticate Vercel CLI. Link deploy/ to a dedicated project.
+2. Connect a private Blob store as BLOB_READ_WRITE_TOKEN. Configure independent APP_SECRET, OPS_PASSWORD, TMS_API_KEY, CRON_SECRET and WEBHOOK_SECRET. Enable ENABLE_EVAL=1 only for testing. Do not upload .env.local or reuse credentials in preview deployments.
+3. Deploy the prepared directory with vercel deploy deploy --prod. Open /api/unlock and sign in as ops. Static files contain no customer data. Check /api/overview and the evaluation routes.
+4. Schedule authenticated requests to /api/tick with Authorization Bearer CRON_SECRET. Enable POLL=1 for periodic scans. Without a scheduler, manual sync and TICK_ON_WRITE only progress jobs during activity. The local Ollama service is unavailable in serverless execution.
+5. Verify a restart, concurrent confirmations, private storage, webhook delivery and monitoring before enabling traffic. A new deployment must retain the same store and encryption key.
+
+The Vercel adapter loads a compressed SQLite snapshot from private Blob storage with cache bypass. A conditional write uses its ETag to acquire a bounded lease for mutations. Each response waits for snapshot persistence. A timeout can leave a lease until expiry. Stable shipment action hashes protect retries across crash recovery. This design is for a small demo and serializes mutations. Use a managed relational database and independent workers for sustained traffic. See [Vercel consistent private reads](https://vercel.com/changelog/vercel-blob-now-supports-consistent-reads-on-private-storage).

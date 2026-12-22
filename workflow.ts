@@ -1,0 +1,459 @@
+import {
+  get,
+  one,
+  all,
+  run,
+  tx,
+  log,
+  uid,
+  hash,
+  main,
+  ingest,
+  env,
+} from "./db.ts";
+import { api, write, page, lookup } from "./tms.ts";
+import { decide, eligible, say, opening, stop, type Context } from "./agent.ts";
+export const state = (id: string): Context =>
+  JSON.parse(one("SELECT body FROM conversation_states WHERE cid=?", id).body);
+const save = (id: string, s: Context) =>
+  run(
+    "UPDATE conversation_states SET body=? WHERE cid=?",
+    JSON.stringify(s),
+    id,
+  );
+const locks = new Map<string, Promise<any>>();
+export async function lock<T>(id: string, fn: () => Promise<T>): Promise<T> {
+  const key = get(id)?.shipment || id,
+    job = (locks.get(key) || Promise.resolve()).catch(() => {}).then(fn);
+  locks.set(key, job);
+  try {
+    return await job;
+  } finally {
+    if (locks.get(key) === job) locks.delete(key);
+  }
+}
+const muted = (c: any) =>
+  one("SELECT * FROM opt_outs WHERE shipment=?", c.shipment);
+function message(id: string, actor: string, text: string) {
+  run(
+    "INSERT INTO messages VALUES(NULL,?,?,?,?)",
+    id,
+    Date.now(),
+    actor,
+    text.replace(/(?<!\d)(?:\+?91[- ]?)?[6-9]\d{9}(?!\d)/g, "[phone]"),
+  );
+  log(
+    id,
+    actor === "Customer" ? "Customer replied" : "Chat message posted",
+    "Web chat",
+    undefined,
+    actor,
+  );
+  return [{ text }];
+}
+export function start(id: string) {
+  const c = get(id);
+  if (muted(c) || c.closed) return [];
+  if (c.contact)
+    return all(
+      "SELECT text FROM messages WHERE cid=? AND actor=? ORDER BY id LIMIT 1",
+      id,
+      "Assistant",
+    );
+  return tx(() => {
+    run("UPDATE conversations SET contact=? WHERE id=?", Date.now(), id);
+    log(id, "First contact", "Web chat", "Waiting");
+    return message(id, "Assistant", say(c.language, opening(c.reason)));
+  });
+}
+export async function pin(c: any, p: string) {
+  if (!/^[1-9]\d{5}$/.test(p)) return false;
+  if (c.tenant === "pilot") return true;
+  const r = await api(c.tenant, "/pincodes/" + p);
+  return (
+    r.valid === true &&
+    r.serviceable === true &&
+    (!r.city || r.city.toLowerCase() === c.city.toLowerCase())
+  );
+}
+export function assign(id: string, owner: string, why: string) {
+  run(
+    "INSERT INTO human_assignments VALUES(NULL,?,?,?)",
+    id,
+    owner,
+    Date.now(),
+  );
+  run("UPDATE conversations SET owner=? WHERE id=?", owner, id);
+  log(
+    id,
+    "Ownership changed",
+    why,
+    owner === "Assistant" ? "Waiting" : "Human",
+    owner,
+  );
+}
+export async function execute(
+  id: string,
+  k: string,
+  p: any,
+  retry?: string,
+  first = false,
+) {
+  const c = get(id),
+    body = JSON.stringify(p);
+  if (k !== "opt-out" && muted(c)) return [];
+  const prior = one(
+    "SELECT * FROM recovery_actions WHERE cid=? AND kind=? AND payload=?",
+    id,
+    k,
+    body,
+  );
+  if (prior && !retry) return [];
+  const aid = retry || hash(c.event + ":" + k + ":" + body);
+  if (!retry)
+    tx(() => {
+      run(
+        "INSERT INTO recovery_actions VALUES(?,?,?,?,?,?,?)",
+        aid,
+        id,
+        k,
+        body,
+        "Pending",
+        Date.now(),
+        Date.now(),
+      );
+      log(id, "Action queued", k, k === "opt-out" ? "Opted out" : "Executing");
+    });
+  function note(result: string) {
+    run(
+      "INSERT INTO action_attempts VALUES(NULL,?,?,?)",
+      aid,
+      Date.now(),
+      result,
+    );
+    run(
+      "UPDATE recovery_actions SET state=?,updated=? WHERE id=?",
+      result,
+      Date.now(),
+      aid,
+    );
+    log(id, result, k, undefined, "TMS");
+  }
+  let result: any = { state: "Uncertain" };
+  try {
+    if (c.tenant === "pilot") result = { state: "Simulated" };
+    else
+      result = await write(
+        c.tenant,
+        c.awb,
+        k,
+        p,
+        aid,
+        note,
+        api,
+        !!retry && !first,
+      );
+  } catch {
+    result = { state: "Uncertain" };
+  }
+  const ok = result.state === "Verified",
+    sim = result.state === "Simulated";
+  const final =
+    k === "opt-out"
+      ? "Opted out"
+      : sim
+        ? "Closed"
+        : ok
+          ? k === "rto"
+            ? "Returned"
+            : "Monitoring"
+          : result.state === "Uncertain"
+            ? "Verification"
+            : "Human";
+  note(result.state);
+  if (result.current)
+    run(
+      "UPDATE shipments SET status=?,mode=? WHERE id=?",
+      result.current.status,
+      result.current.payment_mode,
+      c.shipment,
+    );
+  log(id, "Execution result", result.state, final);
+  if (final === "Human") assign(id, "Ops", result.state);
+  if (k === "opt-out" || (retry && (!ok || muted(c)))) return [];
+  const link =
+    ok && k === "payment-mode" && /^https:\/\/\S+$/.test(result.link || "")
+      ? " " + result.link
+      : "";
+  return message(
+    id,
+    "Assistant",
+    say(state(id).lang, sim ? "sim" : ok ? "verified" : "human") + link,
+  );
+}
+export async function turn(id: string, input: string) {
+  const c = get(id);
+  if (muted(c) || !input.trim()) return [];
+  const halt = stop(input);
+  if (c.closed && !halt) return [];
+  if (!c.contact && !halt && c.owner === "Assistant") start(id);
+  const last = one(
+    "SELECT text FROM messages WHERE cid=? AND actor='Customer' ORDER BY id DESC LIMIT 1",
+    id,
+  );
+  if (!halt && last?.text === input) return [];
+  message(id, "Customer", input);
+  run("UPDATE conversations SET reply=? WHERE id=?", Date.now(), id);
+  if (halt) {
+    const aid = hash(c.event + ":opt-out");
+    const response = tx(() => {
+      run(
+        "INSERT INTO recovery_actions VALUES(?,?,?,?,?,?,?)",
+        aid,
+        id,
+        "opt-out",
+        "{}",
+        "Pending",
+        Date.now(),
+        Date.now(),
+      );
+      run("INSERT OR IGNORE INTO opt_outs VALUES(?,?)", c.shipment, Date.now());
+      run("UPDATE conversations SET reminded=1 WHERE id=?", id);
+      save(id, { lang: state(id).lang || c.language, intent: "opt_out" });
+      log(id, "Opt-out enforced", "Suppressed reminders", "Opted out");
+      return message(id, "Assistant", say(state(id).lang, "opt_out"));
+    });
+    await execute(id, "opt-out", {}, aid, true);
+    return response;
+  }
+  if (["Executing", "Verification", "Monitoring"].includes(c.stage)) {
+    if (c.stage === "Monitoring" && !/^(yes|ok|thanks|हाँ|ஆம்|haan)/i.test(input))
+      assign(id, "Ops", "Request after verified action");
+    return [];
+  }
+  if (c.owner !== "Assistant") return [];
+  log(id, "Customer responded", "Web chat", "Responded");
+  const old = state(id);
+  try {
+    const { a, text, action } = await decide(c, old, input, (p) => pin(c, p));
+    save(id, a);
+    log(
+      id,
+      "Language & intent",
+      [a.lang, a.intent, a.confidence].join(" · "),
+      undefined,
+      "Assistant",
+    );
+    log(
+      id,
+      "Policy check",
+      a.ready ? "Eligible · " + a.proposal : a.missing?.join(", ") || a.intent,
+      "Action required",
+    );
+    if (action) {
+      if (
+        !a.ready ||
+        (action === "reattempt" && !eligible(a.fields!.date)) ||
+        (action === "address" && !(await pin(c, a.fields!.pincode)))
+      )
+        throw Error();
+      log(id, "Customer confirmed", action, undefined, "Customer");
+      return await execute(id, action, a.fields);
+    }
+    if (a.intent === "human") assign(id, "Ops", "Customer request");
+    else
+      log(
+        id,
+        "Response prepared",
+        a.intent,
+        a.intent === "close_politely" ? "Closed" : "Waiting",
+      );
+    return message(id, "Assistant", text);
+  } catch {
+    assign(id, "Ops", "Validation or transport unavailable");
+    return message(id, "Assistant", say(old.lang || c.language, "human"));
+  }
+}
+export async function operator(id: string, op: string, text: string) {
+  const c = get(id);
+  if (muted(c) || c.closed || ["Verification", "Executing"].includes(c.stage))
+    throw Error("Unavailable");
+  run(
+    "INSERT INTO audit_logs VALUES(NULL,?,?,?,?)",
+    Date.now(),
+    "Operator",
+    op,
+    id,
+  );
+  if (op === "take") assign(id, "Operator", "Manual takeover");
+  else if (op === "close")
+    log(id, "Manual closure", "Desk", "Closed", "Operator");
+  else if (op === "refresh") await refresh(id);
+  else if (c.owner === "Assistant") throw Error("Take ownership first");
+  else if (op === "resume") assign(id, "Assistant", "Resumed");
+  else if (op === "reject") {
+    save(id, {});
+    log(id, "Proposal rejected", "Operator review", "Human", "Operator");
+  } else if (
+    op === "send" &&
+    text.trim() &&
+    !/discount|free delivery|refund|https?:|छूट|தள்ளுபடி/i.test(text)
+  )
+    message(id, "Operator", text);
+  else if (op === "propose" || op === "approve") {
+    const a =
+      op === "approve"
+        ? state(id)
+        : (await decide(c, {}, text, (p) => pin(c, p))).a;
+    if (!a.ready || !["address", "reattempt", "rto"].includes(a.proposal!))
+      throw Error("Incomplete proposal");
+    save(id, a);
+    log(
+      id,
+      "Proposal approved",
+      "Awaiting customer consent",
+      "Human",
+      "Operator",
+    );
+    message(
+      id,
+      "Operator",
+      say(a.lang, "confirm") + " · " + Object.values(a.fields!).join(", "),
+    );
+    assign(id, "Assistant", "Collect consent");
+  } else throw Error("Invalid operation");
+}
+export async function refresh(id: string) {
+  const c = get(id);
+  if (c.tenant === "pilot") return;
+  const s = await api(c.tenant, "/shipments/" + encodeURIComponent(c.awb));
+  run(
+    "UPDATE shipments SET status=?,mode=? WHERE id=?",
+    s.status,
+    s.payment_mode,
+    c.shipment,
+  );
+  if (s.opted_out)
+    run("INSERT OR IGNORE INTO opt_outs VALUES(?,?)", c.shipment, Date.now());
+  if (
+    s.status !== c.status ||
+    s.payment_mode !== c.mode ||
+    (s.opted_out && !c.closed)
+  )
+    log(
+      id,
+      "Shipment update",
+      s.status + " · " + s.payment_mode,
+      s.opted_out
+        ? "Opted out"
+        : s.status === "DELIVERED"
+          ? "Delivered"
+          : /^RTO/.test(s.status)
+            ? "Returned"
+            : undefined,
+      "TMS",
+    );
+}
+export function followup(id: string, now = Date.now()) {
+  const c = get(id);
+  if (
+    c.stage !== "Waiting" ||
+    c.owner !== "Assistant" ||
+    muted(c) ||
+    !c.contact
+  )
+    return;
+  const elapsed = now - (c.reply || c.contact);
+  if (elapsed >= 3600000 && c.reminded)
+    assign(id, "Ops", "No response after reminder");
+  else if (elapsed >= 1800000 && !c.reminded)
+    tx(() => {
+      run("UPDATE conversations SET reminded=1 WHERE id=?", id);
+      message(id, "Assistant", say(state(id).lang || c.language, "reminder"));
+    });
+}
+export async function sync(n = 1) {
+  const a = await page(main, n);
+  tx(() => {
+    for (const event of a.data) {
+      const id = ingest(main, event);
+      if (
+        !get(id).contact &&
+        one("SELECT enabled FROM brand_configs WHERE brand=?", event.brand)
+          ?.enabled !== 0
+      )
+        start(id);
+    }
+    run(
+      "INSERT OR REPLACE INTO background_jobs VALUES(?,?,?,?)",
+      "poll",
+      "poll",
+      Date.now() + (a.next_page ? 3500 : 120000),
+      String(a.next_page || 1),
+    );
+  });
+  return a.next_page;
+}
+export async function webhook(awb: string) {
+  const a = await lookup(main, awb);
+  const id = tx(() => ingest(main, a));
+  if (
+    !get(id).contact &&
+    one("SELECT enabled FROM brand_configs WHERE brand=?", a.brand)?.enabled !==
+      0
+  )
+    start(id);
+  return id;
+}
+let busy = false;
+export async function tick() {
+  if (busy) return;
+  busy = true;
+  try {
+    for (const c of all(
+      "SELECT id FROM conversations WHERE stage='Waiting' AND coalesce(reply,contact)<? AND reminded<=1",
+      Date.now() - 1800000,
+    ))
+      await lock(c.id, async () => followup(c.id));
+    for (const a of all(
+      "SELECT * FROM recovery_actions WHERE state NOT IN ('Verified','Simulated','Conflict') AND state NOT LIKE 'Rejected%' AND updated<? ORDER BY updated LIMIT 3",
+      Date.now() - 60000,
+    )) {
+      await lock(a.cid, async () => {
+        const row = one("SELECT state FROM recovery_actions WHERE id=?", a.id);
+        if (row.state !== a.state) return;
+        if (
+          one(
+            "SELECT count(*) n FROM action_attempts WHERE action=? AND result='Submitted'",
+            a.id,
+          ).n >= 6
+        ) {
+          assign(a.cid, "Ops", "Retry budget exhausted");
+          run("UPDATE recovery_actions SET state='Conflict' WHERE id=?", a.id);
+          return;
+        }
+        await execute(a.cid, a.kind, JSON.parse(a.payload), a.id);
+      });
+    }
+    if (main && env.POLL === "1") {
+      const job = one("SELECT * FROM background_jobs WHERE id='poll'");
+      if (!job || job.due < Date.now()) await sync(Number(job?.body || 1));
+    }
+    const m = one(
+      "SELECT c.id FROM cases c LEFT JOIN background_jobs b ON b.id=c.id WHERE stage='Monitoring' AND coalesce(b.due,0)<? ORDER BY b.due LIMIT 1",
+      Date.now(),
+    );
+    if (m) {
+      run(
+        "INSERT OR REPLACE INTO background_jobs VALUES(?,?,?,?)",
+        m.id,
+        "monitor",
+        Date.now() + 600000,
+        "",
+      );
+      await lock(m.id, () => refresh(m.id));
+    }
+  } finally {
+    busy = false;
+  }
+}
