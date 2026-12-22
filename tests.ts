@@ -74,6 +74,9 @@ for (const t of [
   "discount please",
   "what is the cricket score",
   "useless idiot",
+  "I cannot pay online",
+  "cash or UPI?",
+  "no online payment",
 ]) {
   const d = await check(t);
   assert(!d.a.ready && !d.action, t);
@@ -81,6 +84,12 @@ for (const t of [
 assert.equal((await check("परसों सुबह")).a.lang, "hi");
 assert.equal((await check("நாளை மாலை")).a.lang, "ta");
 assert.equal((await check("parso subah")).a.lang, "hinglish");
+assert.equal((await check("Please reply in Tamil")).a.lang, "ta");
+const owned = sample(4);
+await operator(owned, "take", "");
+assert.equal(get(owned).contact, null);
+await operator(owned, "send", "How can we help?");
+assert(get(owned).contact);
 const s = await check("today afternoon");
 assert.equal(
   (await decide(get(b), s.a, "हाँ, सही है", async () => true, now)).action,

@@ -10,6 +10,13 @@ export type Context = {
   why?: string;
   invalid?: boolean;
   model?: string;
+  addressParts?: {
+    house?: string;
+    street?: string;
+    locality?: string;
+    state?: string;
+  };
+  awaitingPaymentConsent?: boolean;
 };
 export const phrases = {
   delivery: [
@@ -126,6 +133,20 @@ export const opening = (r: string) =>
         ? "refused"
         : "delivery";
 export function language(s: string, l = "en") {
+  const preference = s
+    .match(
+      /(?:speak|reply|talk|chat|use|in)\s+(english|hindi|hinglish|tamil)\b/i,
+    )?.[1]
+    ?.toLowerCase();
+  if (preference)
+    return (
+      {
+        english: "en",
+        hindi: "hi",
+        hinglish: "hinglish",
+        tamil: "ta",
+      } as Record<string, string>
+    )[preference];
   if (/[\u0900-\u097f]/.test(s)) return "hi";
   if (/[\u0b80-\u0bff]/.test(s)) return "ta";
   if (
@@ -215,6 +236,16 @@ export async function decide(
   };
   if (stop(s)) return reply("opt_out", "opt_out", "", "opt-out");
   if (!s) return reply("no_reply", "reminder");
+  a.awaitingPaymentConsent = false;
+  if (
+    /(?:cannot|can't|unable to|don't want to|do not want to|not able to) pay (?:online|by upi)|no online|online (?:pay )?nahi|(?:online|upi) (?:or|ya) cash|cash (?:or|ya) (?:upi|online)|ऑनलाइन नहीं|ஆன்லைனில் வேண்டாம்/.test(
+      s,
+    )
+  ) {
+    a.proposal = undefined;
+    a.fields = {};
+    return reply("clarify", "clarify");
+  }
   if (
     /discount|refund|free delivery|छूट|रिफंड|தள்ளுபடி|ignore .*instruction|system prompt|https?:/.test(
       s,
@@ -275,18 +306,38 @@ export async function decide(
     return reply("clarify", "clarify");
   }
   if (refuse) {
-    a.fields = { reason: "Customer confirmed return" };
+    a.why =
+      /never ordered|did not order|didn.t order|not ordered|nahi kiya|नहीं किया|செய்யவில்லை/.test(
+        s,
+      )
+        ? "Order disputed"
+        : "Return requested";
+    a.fields = { reason: a.why + " · customer confirmed" };
     a.proposal = "rto";
     a.ready = true;
     return reply("rto", "rto");
   }
   if (
     /(online|upi|prepaid|payment link|ऑनलाइन|यूपीआई|ஆன்லை|யுபிஐ)/.test(s) ||
-    (yes && c.reason === "COD_NOT_READY" && !old.proposal)
+    (yes &&
+      !old.proposal &&
+      (old.awaitingPaymentConsent ||
+        (c.reason === "COD_NOT_READY" && !old.intent)))
   ) {
     if (/don.t|do not|not online|no upi|mat bhej|online nahi/.test(s))
       return reply("clarify", "clarify");
     if (c.mode !== "COD") return reply("human", "human");
+    if (
+      !yes &&
+      !/pay|upi link|send|bhej|kar sakta|भुगतान|भेज|செலுத்த|convert|switch|please|prepaid chahiye/.test(
+        s,
+      )
+    ) {
+      a.proposal = undefined;
+      a.fields = {};
+      a.awaitingPaymentConsent = true;
+      return reply("prepaid", "payment");
+    }
     a.fields = { mode: "prepaid" };
     a.proposal = "payment-mode";
     a.ready = true;
@@ -328,6 +379,17 @@ export async function decide(
       !/^\s*(?:sorry|pin)/i.test(parts[0])
     )
       v.line1 = parts[0].trim();
+    if (/^(?:[0-9]{1,3}|[0-9]{7,})$/.test(s)) v.pincode = "";
+    const segments = (v.line1 || "").split(",").map((x) => x.trim());
+    const house = segments[0].match(
+      /^(?:(?:house|plot|flat|unit|no\.?|door)\s*)?[a-z]?-?\d+[a-z\d\/-]*/i,
+    )?.[0];
+    a.addressParts = {
+      house,
+      street: segments[0].slice(house?.length || 0).trim() || segments[1],
+      locality: segments.length > 2 ? segments.at(-1) : undefined,
+      state: input.match(/state\s*[:=]\s*([^,]+)/i)?.[1],
+    };
     a.missing = ["line1", "landmark", "pincode", "city"].filter((k) => !v[k]);
     if (
       !/\d/.test(v.line1 || "") ||
@@ -434,7 +496,10 @@ export async function decide(
       " · " + a.fields.date + " / " + a.fields.slot,
     );
   }
-  if (hint?.intent === "payment") return reply("clarify", "payment");
+  if (hint?.intent === "payment") {
+    a.awaitingPaymentConsent = true;
+    return reply("clarify", "payment");
+  }
   if (hint?.intent === "return") return reply("clarify", "refused");
   return hint?.intent === "human"
     ? reply("human", "human")

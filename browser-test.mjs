@@ -31,12 +31,12 @@ try {
   await p.getByText("Resume AI", { exact: true }).click();
   await p.getByText("Take over", { exact: true }).waitFor();
   const customer = await b.newPage();
-  const link=await p.locator('.chat a').getAttribute('href');
-  await customer.goto(new URL(link,p.url()).href);
-  await customer.locator('article').nth(2).waitFor({timeout:6000});
-  await customer.fill('input','STOP');
-  await customer.locator('button').click();
-  await customer.getByText('Conversation closed.').waitFor({timeout:6000});
+  const link = await p.locator(".chat a").getAttribute("href");
+  await customer.goto(new URL(link, p.url()).href);
+  await customer.locator("article").nth(2).waitFor({ timeout: 6000 });
+  await customer.fill("input", "STOP");
+  await customer.locator("button").click();
+  await customer.getByText("Conversation closed.").waitFor({ timeout: 6000 });
   await nav(0);
   await p.setViewportSize({ width: 390, height: 840 });
   await p.waitForTimeout(800);

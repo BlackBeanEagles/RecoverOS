@@ -35,6 +35,10 @@ export async function lock<T>(id: string, fn: () => Promise<T>): Promise<T> {
 const muted = (c: any) =>
   one("SELECT * FROM opt_outs WHERE shipment=?", c.shipment);
 function message(id: string, actor: string, text: string) {
+  if (actor === "Operator" && !get(id).contact) {
+    run("UPDATE conversations SET contact=? WHERE id=?", Date.now(), id);
+    log(id, "First contact", "Web chat", "Human", actor);
+  }
   run(
     "INSERT INTO messages VALUES(NULL,?,?,?,?)",
     id,
@@ -101,7 +105,15 @@ export async function execute(
 ) {
   const c = get(id),
     body = JSON.stringify(p);
-  if (k !== "opt-out" && muted(c)) return [];
+  if (k !== "opt-out" && muted(c)) {
+    if (retry)
+      run(
+        "UPDATE recovery_actions SET state='Conflict',updated=? WHERE id=?",
+        Date.now(),
+        retry,
+      );
+    return [];
+  }
   const prior = one(
     "SELECT * FROM recovery_actions WHERE cid=? AND kind=? AND payload=?",
     id,
@@ -231,7 +243,16 @@ export async function turn(id: string, input: string) {
       assign(id, "Ops", "Request after verified action");
     return [];
   }
-  if (c.owner !== "Assistant") return [];
+  if (c.owner !== "Assistant") {
+    const pending = state(id);
+    if (pending.ready)
+      save(id, {
+        ...pending,
+        ready: false,
+        why: "New message during takeover requires review",
+      });
+    return [];
+  }
   log(id, "Customer responded", "Web chat", "Responded");
   const old = state(id);
   try {
@@ -250,6 +271,16 @@ export async function turn(id: string, input: string) {
       a.ready ? "Eligible · " + a.proposal : a.missing?.join(", ") || a.intent,
       "Action required",
     );
+    if (a.proposal)
+      log(
+        id,
+        "Recovery proposal",
+        [a.proposal, a.why, a.fields?.date, a.fields?.slot]
+          .filter(Boolean)
+          .join(" · "),
+        undefined,
+        "Assistant",
+      );
     if (action) {
       if (
         !a.ready ||
@@ -285,8 +316,9 @@ export async function operator(id: string, op: string, text: string) {
     op,
     id,
   );
-  if (op === "take") assign(id, "Operator", "Manual takeover");
-  else if (op === "close")
+  if (op === "take") {
+    assign(id, "Operator", "Manual takeover");
+  } else if (op === "close")
     log(id, "Manual closure", "Desk", "Closed", "Operator");
   else if (op === "refresh") await refresh(id);
   else if (c.owner === "Assistant") throw Error("Take ownership first");
