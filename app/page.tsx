@@ -877,7 +877,9 @@ export default function Home() {
                     </button>
                     {search}
                     <header>
-                      <h3>{num(n)} cases</h3>
+                      <h3>
+                        {num(n)} {n === 1 ? "case" : "cases"}
+                      </h3>
                       {order}
                     </header>
                     <div>
@@ -1374,7 +1376,9 @@ export default function Home() {
               {tab === 9 && (
                 <article className="copilot">
                   <Bot />
-                  <h2>Ask about {num(n)} cases</h2>
+                  <h2>
+                    Ask about {num(n)} {n === 1 ? "case" : "cases"}
+                  </h2>
                   <p>Read-only answers from the current selection.</p>
                   <div className="row">
                     {[

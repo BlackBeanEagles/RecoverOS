@@ -31,6 +31,17 @@ assert.match(start(id)[0].text, /Hi!/);
 followup(id, Date.now() + 1900000);
 assert.equal(get(id).owner, "Ops");
 configure(p);
+const correction = sample();
+start(correction);
+await turn(correction, "Flat 8, Park Road, near The mall, PIN 12345");
+const latestFlag = () =>
+  one(
+    "SELECT flag FROM decisions WHERE cid=? ORDER BY id DESC LIMIT 1",
+    correction,
+  ).flag;
+assert.equal(latestFlag(), "Invalid PIN");
+await turn(correction, "411021");
+assert.equal(latestFlag(), "");
 changeExperiment("pilot", {
   name: "Holdout",
   strategy: "Manual review",

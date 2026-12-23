@@ -332,7 +332,7 @@ export async function turn(id: string, input: string) {
       ? "Policy review"
       : dispute
         ? "Disputed attempt"
-        : a.invalid
+        : a.missing?.includes("valid PIN")
           ? "Invalid PIN"
           : text === say(a.lang, "invalid")
             ? "Invalid date"

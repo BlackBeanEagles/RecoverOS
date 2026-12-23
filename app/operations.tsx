@@ -126,6 +126,8 @@ export function Dashboard(p: Props) {
   ]
     .map((x) => ({ ...x, count: group(x.key).length }))
     .sort((a, b) => Number(!!b.count) - Number(!!a.count));
+  const late = group("Late contact").sort((a, b) => b.contact - a.contact);
+  const showLate = !alerts.length && late.length > 0;
   const cards = [
     {
       label: "NDR shipments",
@@ -138,9 +140,7 @@ export function Dashboard(p: Props) {
     {
       label: "Verified recoveries",
       value: num(m.verified),
-      sub:
-        num(f.filter((r) => r.accepted).length) +
-        " cases with verified actions",
+      sub: "Verified action cases · " + num(f.filter((r) => r.accepted).length),
       Icon: Truck,
       key: "Recovered",
       title:
@@ -196,7 +196,10 @@ export function Dashboard(p: Props) {
           </h3>
           <p>First contact within 30 minutes</p>
           <div className="counts">
-            {["Overdue", "Due soon"].map((s) => (
+            {(showLate
+              ? ["Late contact", "Due soon"]
+              : ["Overdue", "Due soon"]
+            ).map((s) => (
               <button key={s} onClick={() => drill(s)}>
                 <b>{num(group(s).length)}</b> {s}
               </button>
@@ -221,10 +224,34 @@ export function Dashboard(p: Props) {
               </span>
             </button>
           ))}
-          {!alerts.length && (
+          {showLate &&
+            late.slice(0, 4).map((r) => (
+              <button
+                key={r.id}
+                className="focusCase"
+                onClick={() => nav(1, r)}
+                title={
+                  "First contact " + p.stamp(r.contact) + " IST · " + action(r)
+                }
+              >
+                <div>
+                  <b>{r.awb}</b>
+                  <small>
+                    {p.stamp(r.contact)} · {r.owner}
+                  </small>
+                </div>
+                <span className="late">
+                  {duration(Math.ceil((r.contact - r.deadline) / 60000))} late
+                </span>
+              </button>
+            ))}
+          {!alerts.length && !showLate && (
             <p>No outstanding first contacts due in the next ten minutes.</p>
           )}
-          <button className="textLink" onClick={() => drill("At risk")}>
+          <button
+            className="textLink"
+            onClick={() => drill(showLate ? "Late contact" : "At risk")}
+          >
             Review SLA queue <ArrowRight />
           </button>
         </article>

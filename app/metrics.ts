@@ -49,6 +49,7 @@ export const score = (r: Case, now: number) =>
 export const segments: Record<string, (c: Case, now: number) => boolean> = {
   All: () => true,
   "At risk": due,
+  "Late contact": (r) => !!r.contact && r.contact > r.deadline,
   Overdue: (r, n) => due(r, n) && r.deadline <= n,
   "Due soon": (r, n) => due(r, n) && r.deadline > n,
   Waiting: (r) => r.stage === "Waiting",
