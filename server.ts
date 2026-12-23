@@ -88,13 +88,8 @@ export async function handler(
         const token = z.string().min(6).max(512).parse(data.tms_api_key),
           t = tenant(token),
           code = awb.parse(data.awb);
-        const existing = one(
-          "SELECT id FROM cases WHERE tenant=? AND awb=? ORDER BY at DESC LIMIT 1",
-          t,
-          code,
-        );
-        const event = existing ? null : await lookup(t, code);
-        const id = existing?.id || tx(() => ingest(t, event));
+        const event = await lookup(t, code);
+        const id = tx(() => ingest(t, event));
         return reply({
           conversation_id: id,
           messages: await lock(id, async () => start(id)),
@@ -208,6 +203,7 @@ export async function handler(
         ).map((r) => settings(r.brand)),
         experiments: experiments(t),
         live: !!main,
+        cloud: !!env.RECOVER_CLOUD,
         poll: env.POLL === "1",
         eval: env.ENABLE_EVAL === "1",
         model: semanticEnabled() ? modelName : env.LOCAL_MODEL || null,
@@ -257,6 +253,7 @@ export async function handler(
           else await operator(id, data.op, text);
         });
       return reply({
+        cid: id,
         context: state(id),
         remark: evidence(
           one(

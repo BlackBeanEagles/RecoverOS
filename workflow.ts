@@ -350,6 +350,14 @@ export async function turn(id: string, input: string) {
       a.model || a.confidence?.includes("MiniLM") ? "Model assisted" : "Rules",
     );
     if (flag) log(id, "Review signal", flag);
+    if (blocked || dispute)
+      log(
+        id,
+        "Interpretation held",
+        [a.lang, a.intent, a.proposal].filter(Boolean).join(" · "),
+        undefined,
+        "Assistant",
+      );
     if (
       blocked ||
       dispute ||
@@ -504,7 +512,15 @@ export function followup(id: string, now = Date.now()) {
     !c.contact
   )
     return;
-  const elapsed = now - (c.reply || c.contact);
+  const lastPost = one(
+    "SELECT max(at) at FROM messages WHERE cid=? AND actor!='Customer'",
+    id,
+  )?.at;
+  const elapsed =
+    now -
+    (c.reminded
+      ? c.reply || c.contact
+      : Math.max(c.reply || c.contact, lastPost || 0));
   const strategy = treatment(id);
   if (
     (elapsed >= 900000 && strategy === "Early escalation") ||

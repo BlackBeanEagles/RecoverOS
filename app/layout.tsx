@@ -1,6 +1,8 @@
 import "@fontsource-variable/inter/index.css";
 import "./styles.css";
+import "./operations.css";
 export const metadata = {
+  icons: { icon: "/mark.svg" },
   title: "RecoverOS | Delivery operations",
   description: "From failed delivery to verified recovery.",
 };

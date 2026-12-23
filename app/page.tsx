@@ -18,40 +18,32 @@ import {
   RefreshCw,
   SlidersHorizontal,
   Search,
-  Package,
-  Clock3,
-  CircleCheck,
-  ArrowUpRight,
   Send,
   ChevronLeft,
   Menu,
   X,
-  Boxes,
   Route,
   CalendarDays,
-  ArrowRight,
-  CircleDot,
-  Timer,
-  ChartColumn,
-  ShieldCheck,
-  Activity,
 } from "lucide-react";
-import {
-  BarChart,
-  Bar,
-  AreaChart,
-  Area,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  PieChart,
-  Pie,
-  Cell,
-} from "recharts";
 import { Button as Btn } from "./button";
-type Case = {
+import { Dashboard, Table, CaseReview, RiskDetails } from "./operations";
+import { Policies, Lab, Views, Monitor } from "./research";
+import { score, segments, rescued, duration } from "./metrics";
+import { Bell, Radar, ClipboardCheck, Table2 } from "lucide-react";
+export type Case = {
+  accepted: number;
+  intervened: number;
+  lang: string;
+  detected: string;
+  flag: string;
+  disputed: number;
+  engine: string;
+  ms: number;
+  modelMs: number;
+  verdict: string;
+  arm: string;
+  experiment: string;
+  exposed: number;
   id: string;
   awb: string;
   brand: string;
@@ -75,7 +67,7 @@ type Case = {
   status: string;
 };
 const names = [
-  "Overview",
+  "Command center",
   "Live NDR queue",
   "Conversations",
   "Recovery intelligence",
@@ -88,6 +80,10 @@ const names = [
   "Integration health",
   "Brand configuration",
   "Settings",
+  "Risk radar",
+  "AI quality monitor",
+  "Experiment lab",
+  "Shipment table",
 ];
 const icons = [
   LayoutDashboard,
@@ -103,8 +99,11 @@ const icons = [
   Radio,
   Building2,
   Settings,
+  Radar,
+  ClipboardCheck,
+  FlaskConical,
+  Table2,
 ];
-const colors = ["#6549e8", "#4d96fb", "#14b39b", "#f7ae45", "#ef7798"];
 const reasons: Record<string, string> = {
   CUSTOMER_NOT_REACHABLE: "Unreachable",
   ADDRESS_ISSUE: "Address issue",
@@ -114,6 +113,15 @@ const reasons: Record<string, string> = {
 };
 const fmt = (s: string) => reasons[s] || s,
   num = (n: number) => n.toLocaleString("en-IN", { maximumFractionDigits: 2 });
+function median(values: number[]) {
+  values.sort((a, b) => a - b);
+  const n = values.length;
+  return n
+    ? Math.round(
+        (values[Math.floor((n - 1) / 2)] + values[Math.floor(n / 2)]) / 2,
+      )
+    : null;
+}
 const date = (n: number) => new Date(n + 19800000).toISOString().slice(0, 10);
 const stamp = (n: number) =>
   n
@@ -125,8 +133,6 @@ const stamp = (n: number) =>
         timeZone: "Asia/Kolkata",
       })
     : "—";
-const rescued = (r: Case) =>
-  r.stage === "Delivered" && r.execution === "Verified";
 function group(rows: Case[], key: (x: Case) => string) {
   const b = new Map<string, Case[]>();
   for (const r of rows) {
@@ -189,8 +195,7 @@ export default function Home() {
     [answer, W] = useState(""),
     [category, Z] = useState("Messaging"),
     [incremental, Inc] = useState(0);
-  const [bucket, setBucket] = useState("Hour"),
-    [engine, setEngine] = useState(""),
+  const [engine, setEngine] = useState(""),
     [refreshing, setRefreshing] = useState(false);
   const src = "?source=" + source,
     chat = useRef<HTMLDivElement>(null);
@@ -198,11 +203,28 @@ export default function Home() {
   sourceRef.current = source;
   useEffect(() => {
     if (sessionStorage.getItem("recover-source") === "live") S("live");
+    const shortcut = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        document.querySelector<HTMLInputElement>(".top input")?.focus();
+      }
+    };
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
   }, []);
   const refresh = () =>
     api("overview" + src)
       .then((x) => {
         if (sourceRef.current !== source) return;
+        if (
+          x.live &&
+          x.cloud &&
+          !sessionStorage.getItem("recover-source") &&
+          source === "pilot"
+        ) {
+          S("live");
+          return;
+        }
         D({ ...x, source });
         N(Date.now());
       })
@@ -227,21 +249,7 @@ export default function Home() {
           : c.deadline - now <= 600000
             ? "At risk"
             : "Pending";
-  const priority = (c: Case) =>
-    c.closed
-      ? 0
-      : (c.contact
-          ? 0
-          : now >= c.deadline
-            ? 65
-            : c.deadline - now < 600000
-              ? 50
-              : 15) +
-        Math.min(c.attempt * 7, 24) +
-        (c.reply ? 12 : 0) +
-        (["Human", "Verification", "Action required"].includes(c.stage)
-          ? 45
-          : 0);
+  const priority = (c: Case) => score(c, now);
   const val = (c: Case, k: string) =>
     String(
       k === "attention"
@@ -265,7 +273,17 @@ export default function Home() {
   const f = rows
     .filter(
       (c) =>
-        Object.entries(filters).every(([k, v]) => !v || val(c, k) === v) &&
+        Object.entries(filters).every(
+          ([k, v]) =>
+            !v ||
+            (k === "segment"
+              ? segments[v]?.(c, now)
+              : k === "from"
+                ? date(c.at) >= v
+                : k === "to"
+                  ? date(c.at) <= v
+                  : val(c, k) === v),
+        ) &&
         (!q ||
           [c.awb, c.city, c.brand, fmt(c.reason)]
             .join(" ")
@@ -283,11 +301,16 @@ export default function Home() {
     );
   const n = f.length,
     workspace = [1, 2, 4, 5, 6].includes(tab),
-    limit = workspace ? 12 : 8,
+    limit = 12,
     visible = f.slice(page * limit, (page + 1) * limit),
-    c = f.find((r) => r.id === id) || visible[0],
+    c = rows.find((r) => r.id === id) || visible[0],
     cid = workspace ? c?.id : "",
     path = "case" + src + "&id=" + cid;
+  const activePath = useRef(path);
+  activePath.current = path;
+  useEffect(() => {
+    if (page && page * limit >= n) P(Math.max(0, Math.ceil(n / limit) - 1));
+  }, [page, n]);
   useEffect(() => {
     L(undefined);
     V("");
@@ -330,12 +353,39 @@ export default function Home() {
     setEngine("");
     window.scrollTo(0, 0);
   }
+  function drill(segment: string) {
+    F({ ...filters, segment });
+    P(0);
+    I("");
+    T(16);
+    window.scrollTo(0, 0);
+  }
+  const props = {
+    f,
+    now,
+    source,
+    nav,
+    drill,
+    sla,
+    fmt,
+    stamp,
+    showChange: (reason: string, date: string) => {
+      F({ ...filters, reason, date });
+      P(0);
+      I("");
+      T(16);
+    },
+  };
   async function act(target: string, body: any) {
     B(true);
     A("");
     try {
       const result = await api(target, body);
       if (target === path) {
+        if (activePath.current !== target) {
+          await refresh();
+          return;
+        }
         I(cid!);
         L(result);
         V("");
@@ -436,15 +486,6 @@ export default function Home() {
     ...g,
     name: fmt(g.name),
   }));
-  const trend = group(f, (r) => date(r.at))
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map((g) => ({
-      ...g,
-      name: new Date(g.name).toLocaleDateString("en-GB", {
-        day: "numeric",
-        month: "short",
-      }),
-    }));
   const active = f.filter((r) => !r.closed),
     contact = f.filter((r) => r.contact).length,
     replies = f.filter((r) => r.reply).length,
@@ -454,13 +495,16 @@ export default function Home() {
     human = active.filter((r) => r.stage === "Human"),
     cost = f.reduce((a, r) => a + (r.cost || 0), 0),
     recorded = f.some((r) => r.cost != null),
-    per = verified && recorded ? "₹" + num(cost / verified) : "—";
+    per =
+      verified && n === f.filter((r) => r.cost != null).length
+        ? "₹" + num(cost / verified)
+        : "—";
   const scenario = f.filter(
       (r) => attempt === "All" || String(r.attempt) === attempt,
     ),
     volume =
       scenario.length + (rem ? scenario.filter((r) => !r.reply).length : 0);
-  const ctx = detail?.context || {},
+  const ctx = (detail?.cid === cid && detail?.context) || {},
     health = data?.health || {},
     groups = group(f, (r) => val(r, groupBy));
   const savings = f
@@ -473,21 +517,6 @@ export default function Home() {
           100,
       0,
     );
-
-  const hourly = Array.from({ length: 24 }, (_, hour) => ({
-    name: String(hour).padStart(2, "0") + ":00",
-    value: 0,
-  }));
-  f.forEach(
-    (item) => hourly[new Date(item.at + 19800000).getUTCHours()].value++,
-  );
-  const daily = bucket === "Day";
-  const bars = daily ? trend : hourly;
-  const peak = Math.max(0, ...bars.map((x) => x.value));
-  const second = f.filter((r) => r.attempt >= 2).length;
-  const cities = new Set(f.map((r) => r.city)).size;
-  const pct = (count: number) =>
-    n ? num(Math.round((count * 1000) / n) / 10) + "%" : "—";
 
   const checkpoint = data?.checkpoint?.due;
   const synced = checkpoint && now - checkpoint < 95 * 60000;
@@ -566,18 +595,18 @@ export default function Home() {
           </button>
         </div>
         <nav>
-          {names.map((name, i) => {
+          {[0, 1, 2, 5, 6, 4, 13, 14, 15, 3, 7, 8, 9, 10, 11, 12].map((i) => {
             const Icon = icons[i];
             return (
               <div key={i}>
-                {[0, 3, 7, 10].includes(i) && (
+                {[0, 13, 3, 10].includes(i) && (
                   <small>
                     {
                       (
                         {
                           0: "Workspace",
-                          3: "Recovery",
-                          7: "Insights",
+                          13: "Intelligence",
+                          3: "Analytics",
                           10: "System",
                         } as any
                       )[i]
@@ -585,13 +614,15 @@ export default function Home() {
                   </small>
                 )}
                 <button
-                  className={tab === i ? "active" : ""}
-                  onClick={() => nav(i)}
+                  className={
+                    tab === i || (i === 1 && tab === 16) ? "active" : ""
+                  }
+                  onClick={() => nav(i === 1 ? 16 : i)}
                 >
                   <Icon />
                   {
                     [
-                      "Overview",
+                      "Command center",
                       "NDR queue",
                       "Conversations",
                       "Performance",
@@ -604,6 +635,9 @@ export default function Home() {
                       "Integration health",
                       "Brand policies",
                       "Settings",
+                      "Risk radar",
+                      "AI quality",
+                      "Experiment lab",
                     ][i]
                   }
                   {i === 1 && <em>{num(rows.length)}</em>}
@@ -612,6 +646,17 @@ export default function Home() {
             );
           })}
         </nav>
+        <button className="syncCard" onClick={() => nav(10)}>
+          <i className={synced ? "ok" : ""} />
+          <div>
+            {data?.poll ? "TMS polling" : "Manual sync"}
+            <small>
+              {checkpoint
+                ? "Checkpoint " + stamp(checkpoint)
+                : "Integration health"}
+            </small>
+          </div>
+        </button>
         <div className="profile">
           <b>OP</b>
           <div>
@@ -624,17 +669,36 @@ export default function Home() {
           <button onClick={() => M(true)}>
             <Menu />
           </button>
-          <span>Workspace</span>
-          <ChevronRight />
-          {names[tab]}
+          <label className="search global">
+            <Search />
+            <input
+              aria-label="Global search"
+              placeholder="Search AWB, brand, city or failure reason"
+              value={q}
+              onChange={(e) => {
+                Q(e.target.value);
+                P(0);
+                I("");
+                if (!workspace && tab !== 16 && tab !== 0) T(16);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") drill("All");
+              }}
+            />
+            <kbd>Ctrl K</kbd>
+          </label>
           <div className="spacer" />
-          <button className="syncFlag" onClick={() => nav(10)}>
-            <i className={synced ? "ok" : ""} />
-            {data?.poll
-              ? synced
-                ? "Polling active"
-                : "Checking sync"
-              : "Manual sync"}
+          <button
+            aria-label="Action required"
+            title="Action required"
+            className="bell"
+            onClick={() => {
+              nav(16);
+              F({ segment: "Action required" });
+            }}
+          >
+            <Bell />
+            {rows.some((r) => segments["Action required"](r, now)) && <i />}
           </button>
           <button className="askAI" onClick={() => nav(9)}>
             <Sparkles />
@@ -671,11 +735,20 @@ export default function Home() {
           >
             <RefreshCw />
           </Btn>
+          <button
+            className="avatar"
+            title="Operator settings"
+            onClick={() => nav(12)}
+          >
+            OP
+          </button>
         </div>
         <section>
           <header className="heading">
             <div>
-              <h1>{tab === 0 ? "Operations overview" : names[tab]}</h1>
+              <h1>
+                {tab === 0 ? "Delivery recovery command center" : names[tab]}
+              </h1>
               <small>
                 {source === "pilot"
                   ? "Pilot data · Simulated actions"
@@ -683,7 +756,7 @@ export default function Home() {
                 · IST
               </small>
             </div>
-            {tab < 10 && (
+            {(tab < 10 || tab > 12) && (
               <div className="row">
                 <label className="datecontrol">
                   <CalendarDays />
@@ -696,8 +769,43 @@ export default function Home() {
               </div>
             )}
           </header>
+          {Object.values(filters).some(Boolean) && (
+            <div className="row">
+              {Object.entries(filters)
+                .filter((x) => x[1])
+                .map(([k, v]) => (
+                  <button
+                    className="askAI"
+                    key={k}
+                    onClick={() => {
+                      F({ ...filters, [k]: "" });
+                      P(0);
+                    }}
+                  >
+                    {k} · {fmt(v)} ×
+                  </button>
+                ))}
+              <button className="textLink" onClick={reset}>
+                Clear filters
+              </button>
+            </div>
+          )}
           {show && (
             <article className="row filters">
+              {["from", "to"].map((k) => (
+                <label key={k}>
+                  {k}{" "}
+                  <input
+                    type="date"
+                    value={filters[k] || ""}
+                    onChange={(e) => {
+                      P(0);
+                      I("");
+                      F({ ...filters, date: "", [k]: e.target.value });
+                    }}
+                  />
+                </label>
+              ))}
               {[
                 "brand",
                 "city",
@@ -725,7 +833,7 @@ export default function Home() {
             <article>Loading shipment data…</article>
           ) : (
             <>
-              {!n && tab < 10 && (
+              {!n && tab < 10 && !(workspace && c) && (
                 <article>
                   No matching cases. <Btn onClick={reset}>Clear filters</Btn>{" "}
                   {source === "live" && (
@@ -735,319 +843,38 @@ export default function Home() {
                   )}
                 </article>
               )}
-              {tab === 0 && (
-                <>
-                  <div className="metrics">
-                    {[
-                      {
-                        name: "Total NDRs",
-                        value: n,
-                        sub:
-                          num(new Set(f.map((x) => x.brand)).size) +
-                          " brands · " +
-                          num(cities) +
-                          " cities",
-                        icon: Package,
-                        color: "#fff",
-                        go: () => {
-                          T(1);
-                          P(0);
-                        },
-                      },
-                      {
-                        name: "Repeat attempts",
-                        value: second,
-                        sub: pct(second) + " of cases",
-                        icon: RefreshCw,
-                        color: "#7952df",
-                        go: () => {
-                          G("attempt");
-                          T(3);
-                        },
-                      },
-                      {
-                        name: "Needs attention",
-                        value:
-                          risk.length +
-                          human.filter((r) => !risk.includes(r)).length,
-                        sub:
-                          num(risk.length) +
-                          " SLA alerts · " +
-                          num(human.length) +
-                          " for review",
-                        icon: Timer,
-                        color: "#dc8615",
-                        go: () => {
-                          T(1);
-                          P(0);
-                          H(true);
-                          F({ ...filters, attention: "Needs attention" });
-                          I("");
-                          O("Priority");
-                        },
-                      },
-                      {
-                        name: "Verified rescues",
-                        value: verified,
-                        sub:
-                          num(writes) +
-                          " verified TMS action" +
-                          (writes === 1 ? "" : "s"),
-                        icon: ShieldCheck,
-                        color: "#099980",
-                        go: () => {
-                          T(7);
-                        },
-                      },
-                    ].map(
-                      ({ name, value, sub, icon: Icon, color, go }, index) => (
-                        <button key={name} className="metric" onClick={go}>
-                          <div>
-                            <i
-                              style={{
-                                background: color + (index ? "15" : "24"),
-                                color,
-                              }}
-                            >
-                              <Icon />
-                            </i>
-                            {name}
-                            <ArrowUpRight />
-                          </div>
-                          <strong>{num(value)}</strong>
-                          <small>{sub}</small>
-                        </button>
-                      ),
-                    )}
-                  </div>
-                  <div className="charts">
-                    <article className="volume">
-                      <header>
-                        <div>
-                          <h3>Failed delivery attempts</h3>
-                          <small>
-                            {daily ? "Daily totals" : "By hour of day · IST"}
-                          </small>
-                        </div>
-                        <div className="segment">
-                          {["Hour", "Day"].map((x) => (
-                            <button
-                              key={x}
-                              aria-pressed={x === bucket}
-                              onClick={() => setBucket(x)}
-                            >
-                              {x}
-                            </button>
-                          ))}
-                        </div>
-                      </header>
-                      <ResponsiveContainer width="100%" height={204}>
-                        <BarChart
-                          data={bars}
-                          margin={{ left: -17, right: 6, top: 8, bottom: 2 }}
-                          barCategoryGap="17%"
-                        >
-                          <CartesianGrid
-                            vertical={false}
-                            strokeDasharray="4 4"
-                            stroke="#e9ecf3"
-                          />
-                          <XAxis
-                            dataKey="name"
-                            interval={daily ? "preserveStartEnd" : 3}
-                            tickFormatter={(x: string) =>
-                              daily ? x : x.slice(0, 2)
-                            }
-                            axisLine={false}
-                            tickLine={false}
-                            tickMargin={9}
-                            tick={{ fill: "#7b859a" }}
-                          />
-                          <YAxis
-                            allowDecimals={false}
-                            width={54}
-                            axisLine={false}
-                            tickLine={false}
-                            tick={{ fill: "#7b859a" }}
-                          />
-                          <Tooltip
-                            cursor={{ fill: "#f1effe" }}
-                            contentStyle={{
-                              borderRadius: 10,
-                              border: "1px solid #e3e6ee",
-                            }}
-                          />
-                          <Bar
-                            name="NDRs"
-                            dataKey="value"
-                            radius={[4, 4, 1, 1]}
-                            maxBarSize={46}
-                            isAnimationActive={false}
-                          >
-                            {bars.map((x, i) => (
-                              <Cell
-                                key={i}
-                                fill={x.value === peak ? "#5234ce" : "#9b88f5"}
-                              />
-                            ))}
-                          </Bar>
-                        </BarChart>
-                      </ResponsiveContainer>
-                    </article>
-                    <article className="breakdown">
-                      <header>
-                        <div>
-                          <h3>Failure reasons</h3>
-                          <small>Share of selected cases</small>
-                        </div>
-                        {filters.reason && (
-                          <Btn onClick={() => F({ ...filters, reason: "" })}>
-                            Clear
-                          </Btn>
-                        )}
-                      </header>
-                      <div className="donut">
-                        <div>
-                          <ResponsiveContainer width="100%" height={182}>
-                            <PieChart>
-                              <Pie
-                                data={rd}
-                                innerRadius="71%"
-                                outerRadius="95%"
-                                dataKey="value"
-                                paddingAngle={2.6}
-                                cornerRadius={3}
-                                stroke="none"
-                                startAngle={90}
-                                endAngle={-270}
-                                isAnimationActive={false}
-                              >
-                                {rd.map((v, i) => (
-                                  <Cell key={v.name} fill={colors[i]} />
-                                ))}
-                              </Pie>
-                              <Tooltip />
-                            </PieChart>
-                          </ResponsiveContainer>
-                          <strong>
-                            {num(n)}
-                            <small>Cases</small>
-                          </strong>
-                        </div>
-                        <div>
-                          {rd.map((g, i) => (
-                            <button
-                              key={g.name}
-                              title="Filter by this reason"
-                              onClick={() => {
-                                F({
-                                  ...filters,
-                                  reason: Object.keys(reasons).find(
-                                    (k) => reasons[k] === g.name,
-                                  )!,
-                                });
-                                P(0);
-                                H(true);
-                              }}
-                            >
-                              <i style={{ background: colors[i] }} />
-                              {g.name}
-                              <b>{pct(g.value)}</b>
-                              <span>{num(g.value)}</span>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </article>
-                  </div>
-                  <article className="gridtable">
-                    <header>
-                      <h3>Priority queue</h3>
-                      {search}
-                      {order}
-                      <Btn
-                        variant="default"
-                        onClick={() => {
-                          T(1);
-                          P(0);
-                          I("");
-                        }}
-                      >
-                        Open queue <ArrowRight />
-                      </Btn>
-                    </header>
-                    <div className="scroll">
-                      <table>
-                        <thead>
-                          <tr>
-                            {[
-                              "Shipment",
-                              "Brand",
-                              "City",
-                              "Failure reason",
-                              "Attempt",
-                              "First contact",
-                              "Status",
-                              "",
-                            ].map((t) => (
-                              <th key={t}>{t}</th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {visible.map((r) => (
-                            <tr key={r.id} onClick={() => nav(1, r)}>
-                              <td>
-                                <button>{r.awb}</button>
-                              </td>
-                              <td>
-                                <span
-                                  className="brandMark"
-                                  style={{
-                                    background:
-                                      colors[r.brand.charCodeAt(0) % 5] + "19",
-                                    color: colors[r.brand.charCodeAt(0) % 5],
-                                  }}
-                                >
-                                  {r.brand[0]}
-                                </span>
-                                {r.brand}
-                              </td>
-                              <td>{r.city}</td>
-                              <td>
-                                <i
-                                  className="reasonDot"
-                                  style={{
-                                    background:
-                                      colors[
-                                        rd.findIndex(
-                                          (g) => g.name === fmt(r.reason),
-                                        )
-                                      ],
-                                  }}
-                                />
-                                {fmt(r.reason)}
-                              </td>
-                              <td>#{r.attempt}</td>
-                              <td>{badge(r)}</td>
-                              <td>
-                                <span className="stateTag">{r.stage}</span>
-                              </td>
-                              <td>
-                                <ChevronRight />
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                    {pager}
-                  </article>
-                </>
+              {tab === 0 && n > 0 && <Dashboard {...props} />}
+              {tab === 16 && (
+                <article className="shipmentList">
+                  <header>
+                    <Views {...{ filters, F, P, I, source, reset }} />
+                    {order}
+                  </header>
+                  <Table {...props} list={visible} full />
+                  {pager}
+                </article>
               )}
+              {(tab === 13 || tab === 14) && (
+                <Monitor
+                  key={JSON.stringify([tab, filters, q, source])}
+                  {...props}
+                  quality={tab === 14}
+                />
+              )}
+              {tab === 15 && <Lab {...props} {...{ data, act, src, busy }} />}
               {workspace && c && (
                 <div className="workspace">
                   <article className="queue">
+                    <button
+                      className="textLink"
+                      onClick={() => {
+                        T(16);
+                        I("");
+                      }}
+                    >
+                      <Table2 />
+                      Shipment table
+                    </button>
                     {search}
                     <header>
                       <h3>{num(n)} cases</h3>
@@ -1101,17 +928,29 @@ export default function Home() {
                         </Btn>
                       </div>
                     </header>
-                    {!detail ? (
+                    {!detail || detail.cid !== cid ? (
                       "Loading…"
                     ) : tab === 5 ? (
                       <div className="ledger">
+                        {c.disputed === 1 && (
+                          <b className="late">
+                            Customer disputes the attempt · investigate
+                          </b>
+                        )}
+                        <p>
+                          Courier remark · {detail.remark || "Not recorded"}
+                        </p>
                         {detail.timeline.map((l: any) => (
                           <div key={l.id}>
                             <small>
                               #{l.id} · {stamp(l.at)} · {l.actor}
                             </small>
                             <h4>{l.event}</h4>
-                            {l.evidence}
+                            {l.evidence?.startsWith("Message #")
+                              ? detail.messages.find(
+                                  (m: any) => "Message #" + m.id === l.evidence,
+                                )?.text || l.evidence
+                              : l.evidence}
                             <small>
                               {l.previous} → {l.stage}
                             </small>
@@ -1128,10 +967,19 @@ export default function Home() {
                               <p>Start a web chat in the preferred language.</p>
                               <Btn
                                 variant="default"
-                                disabled={busy || !!c.closed}
+                                disabled={
+                                  busy ||
+                                  !!c.closed ||
+                                  c.owner !== "Assistant" ||
+                                  c.stage === "Delayed"
+                                }
                                 onClick={() => op("start")}
                               >
-                                Start conversation
+                                {c.owner !== "Assistant"
+                                  ? "Use operator reply"
+                                  : c.stage === "Delayed"
+                                    ? "Delayed by policy"
+                                    : "Start conversation"}
                               </Btn>
                             </div>
                           )}
@@ -1170,6 +1018,7 @@ export default function Home() {
                             <div className="row">
                               <input
                                 required
+                                disabled={busy}
                                 value={text}
                                 onChange={(e) => V(e.target.value)}
                                 placeholder={
@@ -1203,10 +1052,11 @@ export default function Home() {
                     {pair("First contact", stamp(c.contact))}
                     {pair(
                       "SLA",
-                      c.contact
+                      c.contact || c.closed
                         ? sla(c)
-                        : Math.ceil((c.deadline - now) / 60000) +
-                            " min remaining",
+                        : duration(
+                            Math.ceil(Math.abs(c.deadline - now) / 60000),
+                          ) + (c.deadline < now ? " overdue" : " remaining"),
                     )}
                     <div className="intel">
                       <h4>
@@ -1243,6 +1093,8 @@ export default function Home() {
                       </small>
                     </div>
                     {pair("Owner", c.owner)}
+                    {detail?.assignment &&
+                      pair(detail.assignment.name, detail.assignment.arm)}
                     {!c.closed && (
                       <div className="row">
                         <Btn
@@ -1281,6 +1133,10 @@ export default function Home() {
                           </Btn>
                         )}
                       </div>
+                    )}
+                    <RiskDetails r={c} now={now} />
+                    {detail && (
+                      <CaseReview key={cid} {...{ detail, op, busy }} />
                     )}
                     <form
                       onSubmit={(e) => {
@@ -1327,7 +1183,18 @@ export default function Home() {
                       active.filter((r) => r.stage === "Waiting").length,
                     )}
                     {pair("Customer replied", replies)}
-                    {pair("Verified writes", writes)}
+                    {pair("Cases with verified writes", writes)}
+                    {pair("Closed", f.filter((r) => r.closed).length)}
+                    {pair(
+                      "Median failure to closure",
+                      duration(
+                        median(
+                          f
+                            .filter((r) => r.closed)
+                            .map((r) => (r.closed - r.at) / 60000),
+                        ),
+                      ),
+                    )}
                     {pair("Verified delivery", verified)}
                     {pair(
                       "Awaiting verification",
@@ -1390,16 +1257,21 @@ export default function Home() {
                     {["Model", "Messaging", "Voice", "Human"].map((k) =>
                       pair(
                         k,
-                        "₹" +
-                          num(
-                            data.costs
-                              .filter(
-                                (a: any) =>
-                                  a.category === k &&
-                                  f.some((r) => r.id === a.cid),
-                              )
-                              .reduce((t: number, a: any) => t + a.cost, 0),
-                          ),
+                        !data.costs.some(
+                          (a: any) =>
+                            a.category === k && f.some((r) => r.id === a.cid),
+                        )
+                          ? "Unreported"
+                          : "₹" +
+                              num(
+                                data.costs
+                                  .filter(
+                                    (a: any) =>
+                                      a.category === k &&
+                                      f.some((r) => r.id === a.cid),
+                                  )
+                                  .reduce((t: number, a: any) => t + a.cost, 0),
+                              ),
                       ),
                     )}
                     <small>
@@ -1424,7 +1296,9 @@ export default function Home() {
                     {pair("Avoided cost", "₹" + num(savings))}
                     {pair(
                       "Net benefit",
-                      recorded ? "₹" + num(savings - cost) : "—",
+                      f.every((r) => r.cost != null) && recorded
+                        ? "₹" + num(savings - cost)
+                        : "—",
                     )}
                     <small>
                       Scenario only. A holdout group is required to measure
@@ -1558,7 +1432,11 @@ export default function Home() {
                     {pair("Requests / minute", (health.rpm || 0) + " / 30")}
                     {pair(
                       "Polling",
-                      data.poll ? "Scheduled every 15 min" : "Manual",
+                      data.poll
+                        ? data.cloud
+                          ? "Every 15 min · jitter possible"
+                          : "Local worker"
+                        : "Manual",
                     )}
                     {pair("Last saved sync", stamp(checkpoint))}
                     {pair("Inference", data.model || "Rules only")}
@@ -1597,54 +1475,7 @@ export default function Home() {
                   </article>
                 </div>
               )}
-              {tab === 11 && (
-                <article>
-                  <h3>Brand policies</h3>
-                  <p>
-                    Automatic outreach applies to newly synced sandbox cases.
-                    Freight assumptions feed recovery economics.
-                  </p>
-                  {[...new Set(rows.map((r) => r.brand))].sort().map((b) => {
-                    const a = data.brands.find((x: any) => x.brand === b);
-                    return (
-                      <form
-                        className="brand row"
-                        key={b}
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          const f = new FormData(e.currentTarget);
-                          act("brand", {
-                            brand: b,
-                            rto: Number(f.get("rto")),
-                            enabled: !!f.get("enabled"),
-                          });
-                        }}
-                      >
-                        <b>{b}</b>
-                        <label>
-                          Return ₹{" "}
-                          <input
-                            name="rto"
-                            type="number"
-                            required
-                            min="0"
-                            defaultValue={a?.rto ?? 175}
-                          />
-                        </label>
-                        <label>
-                          <input
-                            name="enabled"
-                            type="checkbox"
-                            defaultChecked={a?.enabled !== 0}
-                          />{" "}
-                          Auto contact
-                        </label>
-                        <Btn disabled={busy}>Save</Btn>
-                      </form>
-                    );
-                  })}
-                </article>
-              )}
+              {tab === 11 && <Policies {...{ data, act, busy }} />}
               {tab === 12 && (
                 <article>
                   <h3>Runtime settings</h3>
@@ -1659,11 +1490,13 @@ export default function Home() {
                   {pair("First contact", "30 min from failed attempt")}
                   {pair("Silence", "One reminder after 30 min, desk at 60 min")}
                   {pair("Time zone", "Asia / Kolkata")}
-                  {pair("Storage", "Local SQLite")}
-                  <p>
-                    Change server flags in .env.local and restart. Use the
-                    source selector above to switch datasets.
-                  </p>
+                  {pair(
+                    "Storage",
+                    data.cloud
+                      ? "Private Blob · SQLite snapshot"
+                      : "Local SQLite",
+                  )}
+                  <p>Use the source selector above to switch datasets.</p>
                 </article>
               )}
             </>

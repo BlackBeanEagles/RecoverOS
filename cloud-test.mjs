@@ -50,6 +50,14 @@ try {
       method: data ? "POST" : "GET",
       body: JSON.stringify(data),
     });
+  const base = "http://127.0.0.1:" + server.address().port;
+  assert.equal((await fetch(base + "/api/overview")).status, 401);
+  assert.equal((await fetch(base + "/api/tick")).status, 403);
+  assert.equal(
+    (await fetch(base + "/hooks/wrong", { method: "POST" })).status,
+    401,
+  );
+  assert.equal((await call("chat/history", { id: randomUUID() })).status, 404);
   const res = await call("overview");
   assert.equal(res.status, 200);
   const r = await res.json();
@@ -58,6 +66,36 @@ try {
     assert.equal((await call("case?id=" + id, { op: "start" })).status, 200);
     const chat = await (await call("chat", { id })).json();
     assert.equal(chat.messages.length, 1);
+    assert.equal((await call("case?source=live&id=" + id)).status, 404);
+    assert.equal(
+      (await call("chat/history", { id, text: "STOP" })).status,
+      400,
+    );
+    assert.equal(
+      (
+        await call("chat", {
+          id,
+          text: "Mobile 98765 43210 and user@example.com",
+        })
+      ).status,
+      200,
+    );
+    const stored = await (await call("chat/history", { id })).text();
+    assert.doesNotMatch(stored, /98765|user@example/);
+    assert.match(stored, /\[phone\]/);
+    assert.equal(
+      (
+        await call("case?id=" + id, {
+          op: "review",
+          expected: "Check",
+          verdict: "Ambiguous",
+          reason: "Context missing",
+        })
+      ).status,
+      200,
+    );
+    const detail = await (await call("case?id=" + id)).json();
+    assert.equal(detail.reviews[0].verdict, "Ambiguous");
   }
   console.log("Private snapshot fixture passed", r.cases.length);
 } finally {
