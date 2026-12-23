@@ -1,0 +1,25 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "npm ci",
+  "buildCommand": "npm run build:vercel",
+  "outputDirectory": "out",
+  "cleanUrls": true,
+  "functions": {
+    "api/index.mjs": {
+      "maxDuration": 120,
+      "includeFiles": "{customer.html,model/**}"
+    }
+  },
+  "schedules": {
+    "recoveros-poll": {
+      "path": "/api/tick",
+      "schedule": "*/15 * * * *",
+      "requestMethod": "GET"
+    }
+  },
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "/api/index" },
+    { "source": "/hooks/:path*", "destination": "/api/index" }
+  ]
+}
