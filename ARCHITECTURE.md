@@ -2,12 +2,49 @@
 Browser → Next.js static export → same-origin Node 24 TypeScript server → SQLite WAL → Dellivery sandbox.
 A single process owns keyed locks and a periodic job runner. Persist conversations independently of the UI. A deterministic state machine accepts structured suggestions and enforces consent, date, PIN and suppression checks. Chat delivery means a message posted in the web channel. Pilot replay is isolated from external writes. Sandbox confirmation requires matching shipment evidence. Delivery requires a subsequent delivered status. Preserve tenant separation and mask external model inputs. Deploy one replica on durable disk behind TLS.
 
+## System
+```mermaid
+flowchart LR
+ T[Dellivery sandbox] -->|Webhook| W[Authenticated intake]
+ S[Vercel schedule] -->|Poll and reconcile| W
+ W --> B[Node handler]
+ C[Capability chat] <--> B
+ O[Authenticated operator desk] <--> B
+ B <--> DB[SQLite snapshot in private Blob]
+ B --> R[Language rules and MiniLM]
+ R --> P[Policy and consent checks]
+ P -->|Stable action key| T
+ T -->|Read-back and status| B
+```
+
+## Case data flow
+```mermaid
+flowchart TD
+ A[Scoped NDR] --> B{Muted or closed?}
+ B -->|Yes| C[Suppress]
+ B -->|No| D[Brand check and eligible study assignment]
+ D --> E[Web post or manual desk]
+ E --> F{Reply}
+ F -->|STOP| G[Persist opt-out and update TMS]
+ F -->|Silence| H[Reminder or escalation]
+ F -->|Dispute| I[Human review]
+ F -->|Details| J[Validate and request consent]
+ J --> K[Write and verify shipment]
+ K -->|Mismatch| I
+ K -->|Confirmed recovery action| L[Monitor]
+ L -->|Delivered| M[Count recovery]
+```
+
 ## Storage and trust boundaries
 A tenant is indexed by a key digest. AES-256-GCM encrypts the key using a process secret, random IV and authentication tag. Only the configured operations tenant and isolated pilot rows are exposed through the console. The chat URL fragment contains a random conversation capability. Browser scripts submit that capability with a message to /api/chat. Operator actions require the desk account outside local mode. /api/eval is independently gated and uses the supplied tenant key.
 
 - tenants → shipments (unique tenant and AWB) → ndr_events (tenant and NDR identifier) → conversations (one per event). Attempt timestamps drive SLA. Received, posted, replied and closed timestamps have distinct meanings.
 - conversations → messages, conversation_states, human_assignments, recovery_metrics and shipment_timeline. Timeline triggers reject updates and deletions. audit_logs record desk commands. opt_outs suppress the shipment across events. No phone field is imported. Chat content is sensitive and stays on private storage.
 - recovery_actions → action_attempts. Each action has a stable digest over event, operation and canonical application payload. Confirmed edits create a distinct payload. Maintenance jobs process bounded retries. integration_health stores method, response code and timing per tenant. background_jobs stores page cursors and check deadlines. brand_configs stores automatic outreach and return cost assumptions.
+
+- brand_rules stores tone, permitted languages, actions and reminders. Each case can have one exposure. Experiments are scoped by tenant, with randomized assignment within brand and reason pairs. Assignment and first policy application are distinct timestamps. Paused and ended studies fall back to standard policy. Reviews append operator labels. Decisions store latency, language, interpretation source and review flags. Courier evidence can be missing on older imports.
+- The desk reports cases by failed attempt date in IST. Only the shipments tile deduplicates AWBs. The funnel requires every prior stage. The headline recovery measure requires delivery after a verified recovery action. SLA includes cases contacted or already due. The command center averages elapsed time from ingestion to closure. Performance also reports the median from failure. Per-rescue cost requires an entry on every case. An entry alone cannot establish complete category capture.
+- Threat boundary covers shared Basic auth over TLS, webhook knowledge of a secret path plus AWB re-fetch, and high-entropy chat links. Treat links and request paths as sensitive. The public evaluation start route is for controlled tests and accepts a sandbox key, with a fresh open-event lookup. Invalid route shapes are rejected before a Blob mutation. The rate budget is per tenant in SQLite. It is not a distributed ingress quota. Add edge throttling, individual roles, signed callbacks, log filtering, retention and rotation before a real deployment. Timed-out leases expire after 125 seconds. A concurrent revision prevents stale snapshot commits. The TMS remains authoritative after a crash.
 
 ## Transitions
 New → Waiting after a web chat post. A customer reply enters Responded and then Action required. Structured extraction uses scripts and phrase rules, with an optional local Ollama fallback validated using Zod. The fallback sees masked digits and no shipment object. It cannot select URLs or execute tools. Confirmations bind to stored proposals. An explicit online payment request can request a prepaid link directly. STOP preempts the assistant and human takeover. A silent case receives at most one reminder then enters Human. Manual messages preserve context.

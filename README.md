@@ -3,6 +3,10 @@
 
 An operations workspace for the Dellivery NDR pilot. A failed attempt enters a priority queue. The customer can correct an address, choose a slot, request a prepaid link, confirm a return or opt out. Operators can take over, inspect the ledger and monitor verified writes until delivery.
 
+[Open the hosted desk](https://recoveros-eta.vercel.app/api/unlock) · [Walkthrough](docs/walkthrough.md) · [Verification report](OVERNIGHT_FINAL_REPORT.md)
+
+The hosted desk starts on the configured sandbox. To rehearse without sandbox writes, choose Pilot dataset. Search by AWB, city, reason or brand with Ctrl K. Open NDR queue for the full table and save filters in the current browser. Risk radar shows the factors behind each score. The experiment lab runs five strategies on new eligible cases. Brand policies are shared across pilot and sandbox. Use a local database for isolated policy testing.
+
 ## Run locally
 Use Node 24.11+ and npm. The prepared Windows copy includes the dataset and a local environment file. Double-click **Start RecoverOS.cmd** or run the commands below from the project directory.
 
@@ -31,7 +35,7 @@ Copy .env.example to .env.local on a fresh clone. Keep this file local. Generate
 | TICK_ON_WRITE | Optional serverless job processing during writes. |
 
 ## Walkthrough
-1. Open Overview. Compare the five failure reasons and filter by date. The historic sample naturally shows overdue uncontacted cases.
+1. Open Command center. Filter by date and inspect the priority table. Compare failure reasons in Performance. The historic sample naturally shows overdue uncontacted cases.
 2. Select a row, start the conversation, and open **Customer chat** in a separate browser. This link is a private capability. Share it only with the intended participant.
 3. Request a valid morning or evening date, correct the slot, then confirm. On the pilot source this only simulates the outcome. On the TMS source it submits a real sandbox write. Try a Sunday to see the policy block.
 4. In Address intelligence, give a house number, street, landmark and short PIN. Correct the PIN. The sandbox checks serviceability. The original city is retained. Confirm only after reviewing the details.
@@ -48,12 +52,13 @@ POST JSON with Content-Type application/json. Evaluation work finishes before th
 | /api/eval/conversations/{id}/messages | `{"text":"..."}` | `{"messages":[{"text":"..."}]}` |
 | /api/chat | id and optional text | Customer messages and status |
 | /api/sync | {} | Next page |
-| /api/brand | brand, enabled, rto | Saved configuration |
+| /api/brand | brand, enabled, rto, tone, actions, languages, reminder | Replaces brand policy |
+| /api/experiment?source=pilot | name, brand, reason, strategy or id and status | Creates or updates a study |
 
-GET /api/overview?source=pilot or live returns the operator cohort. GET /api/case?source=pilot&id=… returns context, messages, actions and timeline. POST the same URL with op and optional text for start, reply, take, resume, send, reject, propose, approve, refresh, close or cost.
+GET /api/overview?source=pilot or live returns the operator cohort. GET /api/case?source=pilot&id=… returns context, messages, actions and timeline. POST the same URL with op and optional text for start, reply, take, resume, send, reject, propose, approve, refresh, close, review or cost. Review requires verdict, expected and reason.
 
 ## Engineering
-Next.js static export, React, TypeScript, Tailwind, Radix and shadcn-style Button, Recharts, Node HTTP, SQLite WAL, Zod, embedded MiniLM inference and optional local Ollama. See [architecture](ARCHITECTURE.md), [discovery](DISCOVERY.md), [testing](TESTING.md), and [Vercel deployment](DEPLOYMENT.md).
+Next.js static export, React, TypeScript, Tailwind, Radix and shadcn-style Button, Recharts, Node HTTP, SQLite WAL, Zod, embedded MiniLM inference and optional local Ollama. See [architecture](ARCHITECTURE.md), [discovery](docs/discovery.md), [testing](TESTING.md), and [Vercel deployment](DEPLOYMENT.md).
 
 ## Boundaries
 This is a pilot. There is no outbound WhatsApp or voice subscription, public account management, carrier delivery guarantee or trained predictive model. Pilot PIN checks cover format only. Gold metrics use repeated supplied examples and a fixed Monday. No real operating costs, incremental outcomes or live success rates are inferred. The operations account is shared. Customer chat text and corrected addresses remain in the private database for operator review. Put access control, retention, load testing and a managed transactional database in place before real customer traffic.
