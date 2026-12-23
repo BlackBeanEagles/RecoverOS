@@ -88,4 +88,7 @@ const summary = {
   ),
 };
 console.log(JSON.stringify(summary).slice(0, 1550));
-writeFileSync("evaluation.json", JSON.stringify(summary, null, 2));
+writeFileSync(
+  process.env.REPLAY_REPORT || "evaluation-current.json",
+  JSON.stringify(summary, null, 2),
+);

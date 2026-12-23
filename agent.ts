@@ -227,10 +227,25 @@ export async function decide(
   service: (p: string) => Promise<boolean>,
   now = Date.now(),
 ) {
-  const s = input.trim().toLowerCase(),
+  const raw = input.trim().toLowerCase().replaceAll("’", "'");
+  // Remove only a negated option when a clear replacement follows.
+  const s = raw
+      .replace(
+        /(?:i )?(?:don't want to cancel|don't cancel|do not cancel|cancel mat karo)[.,! ]+(?=.*(?:deliver|tomorrow|bhej|today))/,
+        "",
+      )
+      .replace(
+        /(?:kal nahi|not tomorrow|कल नहीं)[, ]+(?=parso|day after tomorrow|परसों)/,
+        "",
+      )
+      .replace(
+        /not (?:morning|afternoon|evening)[, ]+(?=morning|afternoon|evening)/,
+        "",
+      ),
     l = language(s, old.lang || c.language);
   const a: Context = {
     ...old,
+    model: undefined,
     lang: l,
     ready: false,
     missing: [],
@@ -248,6 +263,66 @@ export async function decide(
   };
   if (stop(s)) return reply("opt_out", "opt_out", "", "opt-out");
   if (!s) return reply("no_reply", "reminder");
+  if (
+    /^(?:please )?(?:speak|reply|talk|chat|use|continue)(?: to me)?(?: in)? (?:english|tamil|hindi|hinglish)(?: now| please)?[.!]?$/i.test(
+      raw,
+    )
+  ) {
+    a.lang = language("in " + raw.match(/english|tamil|hindi|hinglish/)![0]);
+    a.ready = old.ready;
+    if (old.ready && old.proposal)
+      return reply(
+        old.intent!,
+        old.proposal === "rto" ? "rto" : "confirm",
+        old.proposal === "rto"
+          ? ""
+          : " · " +
+              Object.values(old.fields || {})
+                .filter((v) => v !== "Confirmed in web chat")
+                .join(", "),
+      );
+    return reply(
+      "language",
+      old.proposal === "address"
+        ? "address"
+        : old.proposal === "reattempt"
+          ? "delivery"
+          : opening(c.reason),
+    );
+  }
+  if (
+    /changed my mind|forget that|hold on|wait a minute|not sure|don't want to cancel|don’t want to cancel|कल नहीं|kal nahi|never mind|मत भेजो/.test(
+      s,
+    )
+  ) {
+    a.proposal = undefined;
+    a.fields = {};
+    a.awaitingPaymentConsent = false;
+    return reply("clarify", "clarify");
+  }
+  if (
+    /(?:wrong|incorrect|invalid|galat|गलत).*(?:pin\b|pincode|postal code|पिन)|(?:\bpin\b|pincode|पिन).*(?:wrong|incorrect|galat|गलत)/.test(
+      s,
+    ) &&
+    !/\b\d{4,}\b/.test(s)
+  ) {
+    a.proposal = "address";
+    a.fields = old.proposal === "address" ? { ...old.fields } : {};
+    delete a.fields.pincode;
+    a.invalid = true;
+    a.missing = ["valid PIN"];
+    return reply("address_update", "pin");
+  }
+  if (
+    /(?:not|don't|do not|never|no longer|cannot|can't|mat)\s+(?:want to )?(?:pay|switch|convert|prepay|send the link)|(?:already paid|paid already|payment failed|upi failed)/.test(
+      s,
+    )
+  ) {
+    a.proposal = undefined;
+    a.fields = {};
+    a.awaitingPaymentConsent = false;
+    return reply("clarify", "clarify");
+  }
   a.awaitingPaymentConsent = false;
   if (
     /(?:cannot|can't|unable to|don't want to|do not want to|not able to) pay (?:online|by upi)|no online|online (?:pay )?nahi|(?:online|upi) (?:or|ya) cash|cash (?:or|ya) (?:upi|online)|ऑनलाइन नहीं|ஆன்லைனில் வேண்டாம்/.test(
@@ -376,7 +451,8 @@ export async function decide(
       .replace(/,?\s*(?:pin(?:code)?|पिनकोड|பின்கோடு)?\s*\d{4,}.*$/i, "")
       .trim();
     const parts = cleaned.split(/\s*,?\s*(?:\bnear\b|\blandmark\b)\s*:?\s*/i);
-    if (parts.length > 1 && parts[1]) v.landmark = parts[1].trim();
+    if (parts.length > 1 && parts[1])
+      v.landmark = parts[1].replace(/^[: -]+/, "").trim();
     else if (/ke paas|के पास|அருகில்/i.test(cleaned)) {
       const seg = cleaned.split(",");
       v.landmark = seg
@@ -392,6 +468,21 @@ export async function decide(
     )
       v.line1 = parts[0].trim();
     if (/^(?:[0-9]{1,3}|[0-9]{7,})$/.test(s)) v.pincode = "";
+    if (
+      old.proposal === "address" &&
+      v.line1 &&
+      /^(?:street|locality|area|road)[: ]/i.test(cleaned) &&
+      !pin
+    )
+      v.line1 += ", " + cleaned.replace(/^[a-z]+[: ]+/i, "");
+    if (
+      old.proposal === "address" &&
+      !pin &&
+      /^(?:house|flat) (?:no\.? |number )?\d+$/i.test(cleaned)
+    )
+      v.line1 = cleaned;
+    if (/^(?:new )?(?:pin|pincode|postal code)\s*[:=]?\s*\d+$/i.test(s) && pin)
+      v.pincode = pin;
     const segments = (v.line1 || "").split(",").map((x) => x.trim());
     const house = segments[0].match(
       /^(?:(?:house|plot|flat|unit|no\.?|door)\s*)?[a-z]?-?\d+[a-z\d\/-]*/i,
@@ -416,6 +507,7 @@ export async function decide(
       return reply("address_update", "pin");
     }
     if (a.missing.length) return reply("address_update", "address");
+    a.invalid = old.invalid || false;
     a.ready = true;
     return reply(
       "address_update",
@@ -479,7 +571,27 @@ export async function decide(
       a.missing.push("valid day");
       return reply("reattempt", "invalid");
     }
-    if (a.missing.length) return reply("reattempt", "delivery");
+    if (a.missing.length) {
+      const questions = v.date
+        ? [
+            "Which slot works — morning, afternoon or evening?",
+            "सुबह, दोपहर या शाम में कौन सा समय ठीक है?",
+            "Subah, dopahar ya shaam?",
+            "காலை, மதியம் அல்லது மாலை எது வசதி?",
+          ]
+        : [
+            "Which day would suit you?",
+            "किस दिन आएँ?",
+            "Kis din aayein?",
+            "எந்த நாள் வரலாம்?",
+          ];
+      const d = reply("reattempt", "delivery");
+      if (v.date || v.slot)
+        d.text =
+          (v.date ? v.date + " · " : "") +
+          questions[Math.max(0, ["en", "hi", "hinglish", "ta"].indexOf(l))];
+      return d;
+    }
     v.note = "Confirmed in web chat";
     a.ready = true;
     return reply("reattempt", "confirm", " · " + v.date + " / " + v.slot);

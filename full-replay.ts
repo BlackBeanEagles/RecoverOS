@@ -114,6 +114,9 @@ const report = {
   costPerConversation: null,
   failures,
 };
-writeFileSync("workflow-evaluation.json", JSON.stringify(report, null, 2));
+writeFileSync(
+  process.env.WORKFLOW_REPORT || "workflow-current.json",
+  JSON.stringify(report, null, 2),
+);
 console.log(report);
 if (failures.length || duplicate) process.exitCode = 1;
