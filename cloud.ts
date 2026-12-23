@@ -43,10 +43,14 @@ async function serve(req: IncomingMessage, res: ServerResponse) {
   if (!cfg.BLOB_READ_WRITE_TOKEN || !cfg.APP_SECRET || !cfg.OPS_PASSWORD)
     throw Error("Configure deployment");
   const remote =
-    path.startsWith("/api/eval/") ||
+    (req.method === "POST" &&
+      cfg.ENABLE_EVAL === "1" &&
+      /^\/api\/eval\/conversations(?:\/[a-f0-9-]+\/messages)?$/.test(path)) ||
     path === "/api/chat" ||
     path === "/api/chat/history" ||
-    path.startsWith("/hooks/") ||
+    (req.method === "POST" &&
+      !!cfg.WEBHOOK_SECRET &&
+      path === "/hooks/" + cfg.WEBHOOK_SECRET) ||
     path === "/api/tick";
   if (
     !remote &&

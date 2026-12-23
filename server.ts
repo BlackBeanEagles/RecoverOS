@@ -27,6 +27,15 @@ import {
   webhook,
 } from "./workflow.ts";
 import { lookup, api } from "./tms.ts";
+import {
+  configure,
+  settings,
+  recordReview,
+  experiments,
+  changeExperiment,
+  assignment,
+  evidence,
+} from "./policies.ts";
 if (!env.RECOVER_CLOUD) seed();
 const host = env.RECOVER_CLOUD ? "cloud" : env.HOST_BIND || "127.0.0.1",
   port = Number(env.PORT || 3210);
@@ -108,7 +117,13 @@ export async function handler(
       path === "/hooks/" + env.WEBHOOK_SECRET &&
       main
     ) {
-      const code = awb.parse(data.awb || data.data?.awb || data.payload?.awb);
+      const code = awb.parse(
+        data.awb ||
+          data.data?.awb ||
+          data.payload?.awb ||
+          data.ndr?.awb ||
+          data.data?.ndr?.awb,
+      );
       await webhook(code);
       return reply({ ok: true });
     }
@@ -167,9 +182,16 @@ export async function handler(
       const cases = all(
         `SELECT c.id,c.awb,c.city,c.reason,c.brand,c.language,c.stage,c.mode,c.courier,c.at,c.deadline,c.attempt,c.contact,c.reply,c.closed,c.owner,c.received,c.status,
  (SELECT state FROM recovery_actions WHERE cid=c.id ORDER BY at DESC LIMIT 1) execution,
+ json_extract(s.body,'$.modelMs') modelMs,coalesce(d.intent,json_extract(s.body,'$.intent')) detected,
+ EXISTS(SELECT 1 FROM human_assignments WHERE cid=c.id AND owner!='Assistant') intervened,
  (SELECT sum(cost) FROM recovery_metrics WHERE cid=c.id) cost,
  (SELECT count(*) FROM messages WHERE cid=c.id AND actor!='Customer') sent
- FROM cases c WHERE tenant=? ORDER BY at DESC`,
+,d.intent,d.lang,d.flag,d.ms,d.engine,v.verdict,x.experiment,x.exposed,x.arm,
+ EXISTS(SELECT 1 FROM decisions WHERE cid=c.id AND flag='Disputed attempt') disputed,
+ EXISTS(SELECT 1 FROM recovery_actions WHERE cid=c.id AND state='Verified' AND kind IN ('address','payment-mode','reattempt')) accepted
+ FROM cases c JOIN conversation_states s ON s.cid=c.id LEFT JOIN decisions d ON d.id=(SELECT max(id) FROM decisions WHERE cid=c.id)
+ LEFT JOIN reviews v ON v.id=(SELECT max(id) FROM reviews WHERE cid=c.id)
+ LEFT JOIN exposures x ON x.cid=c.id WHERE c.tenant=? ORDER BY c.at DESC`,
         t,
       );
       const health = one(
@@ -180,7 +202,11 @@ export async function handler(
       return reply({
         cases,
         health,
-        brands: all("SELECT * FROM brand_configs"),
+        brands: all(
+          "SELECT brand FROM brand_configs UNION SELECT DISTINCT brand FROM cases WHERE tenant=?",
+          t,
+        ).map((r) => settings(r.brand)),
+        experiments: experiments(t),
         live: !!main,
         poll: env.POLL === "1",
         eval: env.ENABLE_EVAL === "1",
@@ -202,12 +228,11 @@ export async function handler(
       return reply({ next: await sync(n) });
     }
     if (path === "/api/brand" && post) {
-      run(
-        "INSERT OR REPLACE INTO brand_configs VALUES(?,?,?)",
-        z.string().max(100).parse(data.brand),
-        z.number().min(0).max(10000).parse(data.rto),
-        Number(z.boolean().parse(data.enabled)),
-      );
+      configure(data);
+      return reply({ ok: true });
+    }
+    if (path === "/api/experiment" && post) {
+      changeExperiment(t, data);
       return reply({ ok: true });
     }
     if (path === "/api/case") {
@@ -218,6 +243,7 @@ export async function handler(
           const text = input.parse(data.text || "");
           if (data.op === "start") start(id);
           else if (data.op === "reply") await turn(id, text);
+          else if (data.op === "review") recordReview(id, data);
           else if (data.op === "cost")
             run(
               "INSERT INTO recovery_metrics VALUES(NULL,?,?,?,?)",
@@ -232,6 +258,14 @@ export async function handler(
         });
       return reply({
         context: state(id),
+        remark: evidence(
+          one(
+            "SELECT remark FROM courier_evidence WHERE event=?",
+            get(id).event,
+          )?.remark || "",
+        ),
+        assignment: assignment(id),
+        reviews: all("SELECT * FROM reviews WHERE cid=? ORDER BY id DESC", id),
         messages: all("SELECT * FROM messages WHERE cid=? ORDER BY id", id),
         timeline: all(
           "SELECT * FROM shipment_timeline WHERE cid=? ORDER BY id DESC",

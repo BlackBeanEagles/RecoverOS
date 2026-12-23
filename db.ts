@@ -30,9 +30,19 @@ CREATE TABLE IF NOT EXISTS shipment_timeline(id INTEGER PRIMARY KEY,cid TEXT REF
 CREATE TRIGGER IF NOT EXISTS immutable BEFORE UPDATE ON shipment_timeline BEGIN SELECT RAISE(ABORT,'append only'); END;
 CREATE TRIGGER IF NOT EXISTS permanent BEFORE DELETE ON shipment_timeline BEGIN SELECT RAISE(ABORT,'append only'); END;
 CREATE TABLE IF NOT EXISTS opt_outs(shipment TEXT PRIMARY KEY REFERENCES shipments,at INTEGER);
+CREATE TABLE IF NOT EXISTS courier_evidence(event TEXT PRIMARY KEY REFERENCES ndr_events,remark TEXT);
+CREATE TABLE IF NOT EXISTS brand_rules(brand TEXT PRIMARY KEY,body TEXT);
+CREATE TABLE IF NOT EXISTS reviews(id INTEGER PRIMARY KEY,cid TEXT REFERENCES conversations,at INTEGER,verdict TEXT,expected TEXT,reason TEXT);
+CREATE TABLE IF NOT EXISTS decisions(id INTEGER PRIMARY KEY,cid TEXT REFERENCES conversations,at INTEGER,lang TEXT,intent TEXT,flag TEXT,ms INTEGER,engine TEXT);
+CREATE TABLE IF NOT EXISTS experiments(id TEXT PRIMARY KEY,tenant TEXT REFERENCES tenants,name TEXT,brand TEXT,reason TEXT,strategy TEXT,status TEXT,created INTEGER);
+CREATE TABLE IF NOT EXISTS exposures(cid TEXT PRIMARY KEY REFERENCES conversations,experiment TEXT REFERENCES experiments,brand TEXT,reason TEXT,arm TEXT,assigned INTEGER,exposed INTEGER);
+CREATE INDEX IF NOT EXISTS decision_case ON decisions(cid,id);
+CREATE INDEX IF NOT EXISTS review_case ON reviews(cid,id);
+CREATE INDEX IF NOT EXISTS action_case ON recovery_actions(cid,at);
 CREATE TABLE IF NOT EXISTS audit_logs(id INTEGER PRIMARY KEY,at INTEGER,actor TEXT,operation TEXT,target TEXT);
 CREATE TABLE IF NOT EXISTS brand_configs(brand TEXT PRIMARY KEY,rto REAL,enabled INTEGER);
 CREATE TABLE IF NOT EXISTS recovery_metrics(id INTEGER PRIMARY KEY,cid TEXT REFERENCES conversations,category TEXT,cost REAL CHECK(cost>=0),at INTEGER);
+CREATE INDEX IF NOT EXISTS expenses_case ON recovery_metrics(cid);
 CREATE TABLE IF NOT EXISTS human_assignments(id INTEGER PRIMARY KEY,cid TEXT REFERENCES conversations,owner TEXT,at INTEGER);
 CREATE TABLE IF NOT EXISTS integration_health(id INTEGER PRIMARY KEY,tenant TEXT,at INTEGER,code INTEGER,method TEXT);
 CREATE TABLE IF NOT EXISTS background_jobs(id TEXT PRIMARY KEY,kind TEXT,due INTEGER,body TEXT);
@@ -131,7 +141,17 @@ export function ingest(t: string, a: any) {
   const event = t + ":" + a.ndr_id,
     shipment = t + ":" + a.awb;
   const old = one("SELECT id FROM conversations WHERE event=?", event);
-  if (old) return old.id;
+  const remark =
+    typeof a.courier_remark === "string"
+      ? a.courier_remark
+          .slice(0, 300)
+          .replace(/(?:\+?91[- .]?)?[6-9](?:[ .-]?\d){9}(?!\d)/g, "[phone]")
+      : "";
+  if (old) {
+    if (remark)
+      run("INSERT OR IGNORE INTO courier_evidence VALUES(?,?)", event, remark);
+    return old.id;
+  }
   const id = uid(),
     at = Date.parse(a.attempted_at);
   run(
@@ -162,6 +182,8 @@ export function ingest(t: string, a: any) {
     event,
   );
   run("INSERT INTO conversation_states VALUES(?,'{}')", id);
+  if (remark)
+    run("INSERT OR IGNORE INTO courier_evidence VALUES(?,?)", event, remark);
   log(
     id,
     "Failure received",

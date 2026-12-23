@@ -13,6 +13,14 @@ import {
 } from "./db.ts";
 import { api, write, page, lookup } from "./tms.ts";
 import { decide, eligible, say, opening, stop, type Context } from "./agent.ts";
+import {
+  settings,
+  permitted,
+  enroll,
+  expose,
+  treatment,
+  safeText,
+} from "./policies.ts";
 export const state = (id: string): Context =>
   JSON.parse(one("SELECT body FROM conversation_states WHERE cid=?", id).body);
 const save = (id: string, s: Context) =>
@@ -39,17 +47,17 @@ function message(id: string, actor: string, text: string) {
     run("UPDATE conversations SET contact=? WHERE id=?", Date.now(), id);
     log(id, "First contact", "Web chat", "Human", actor);
   }
-  run(
+  const msg = run(
     "INSERT INTO messages VALUES(NULL,?,?,?,?)",
     id,
     Date.now(),
     actor,
-    text.replace(/(?<!\d)(?:\+?91[- ]?)?[6-9]\d{9}(?!\d)/g, "[phone]"),
+    safeText(text),
   );
   log(
     id,
     actor === "Customer" ? "Customer replied" : "Chat message posted",
-    "Web chat",
+    "Message #" + msg.lastInsertRowid,
     undefined,
     actor,
   );
@@ -65,9 +73,54 @@ export function start(id: string) {
       "Assistant",
     );
   return tx(() => {
+    if (c.owner !== "Assistant") return [];
+    const p = settings(c.brand),
+      key = opening(c.reason);
+    if (
+      !permitted(
+        c,
+        (
+          {
+            delivery: "reattempt",
+            payment: "payment-mode",
+            address: "address",
+            refused: "rto",
+          } as Record<string, string>
+        )[key],
+        c.language === "unknown" ? "en" : c.language,
+      )
+    ) {
+      assign(id, "Ops", "Brand restriction");
+      return [];
+    }
+    const x = enroll(c),
+      strategy = treatment(id);
+    expose(id);
+    if (strategy === "Manual review") {
+      assign(id, "Ops", "Experiment manual review");
+      return [];
+    }
+    if (strategy === "Delayed contact" && Date.now() < x.assigned + 600000) {
+      if (c.stage !== "Delayed")
+        log(id, "Contact delayed", "10 minutes", "Delayed");
+      return [];
+    }
     run("UPDATE conversations SET contact=? WHERE id=?", Date.now(), id);
     log(id, "First contact", "Web chat", "Waiting");
-    return message(id, "Assistant", say(c.language, opening(c.reason)));
+    const idx = Math.max(0, ["en", "hi", "hinglish", "ta"].indexOf(c.language));
+    const tone = ["pilot", main].includes(c.tenant) ? p.tone : "Direct";
+    const hello =
+      tone === "Formal"
+        ? [
+            "Dear customer, ",
+            "प्रिय ग्राहक, ",
+            "Namaskar, ",
+            "அன்புள்ள வாடிக்கையாளரே, ",
+          ]
+        : tone === "Warm"
+          ? ["Hi! ", "नमस्ते! ", "Hi ji! ", "வணக்கம்! "]
+          : [];
+    return message(id, "Assistant", (hello[idx] || "") + say(c.language, key));
   });
 }
 export async function pin(c: any, p: string) {
@@ -209,11 +262,17 @@ export async function turn(id: string, input: string) {
   const halt = stop(input);
   if (c.closed && !halt) return [];
   if (!c.contact && !halt && c.owner === "Assistant") start(id);
+  if (!halt && get(id).stage === "Delayed") return [];
   const last = one(
     "SELECT text FROM messages WHERE cid=? AND actor='Customer' ORDER BY id DESC LIMIT 1",
     id,
   );
-  if (!halt && last?.text === input) return [];
+  if (
+    !halt &&
+    last?.text === safeText(input) &&
+    ["Monitoring", "Executing", "Verification"].includes(c.stage)
+  )
+    return [];
   message(id, "Customer", input);
   run("UPDATE conversations SET reply=? WHERE id=?", Date.now(), id);
   if (halt) {
@@ -243,7 +302,7 @@ export async function turn(id: string, input: string) {
       assign(id, "Ops", "Request after verified action");
     return [];
   }
-  if (c.owner !== "Assistant") {
+  if (get(id).owner !== "Assistant") {
     const pending = state(id);
     if (pending.ready)
       save(id, {
@@ -256,7 +315,50 @@ export async function turn(id: string, input: string) {
   log(id, "Customer responded", "Web chat", "Responded");
   const old = state(id);
   try {
+    const began = performance.now();
     const { a, text, action } = await decide(c, old, input, (p) => pin(c, p));
+    const kind =
+      action ||
+      a.proposal ||
+      (a.intent === "prepaid" ? "payment-mode" : undefined);
+    const blocked =
+      !permitted(c, kind, a.lang) ||
+      (kind === "payment-mode" && treatment(id) === "Review prepaid");
+    const dispute =
+      /no (?:one|call|attempt)|nobody (?:called|came)|never (?:called|came|visited)|fake attempt|koi nahi aaya|कोई नहीं आया|யாரும் வரவில்லை/i.test(
+        input,
+      );
+    const flag = blocked
+      ? "Policy review"
+      : dispute
+        ? "Disputed attempt"
+        : a.invalid
+          ? "Invalid PIN"
+          : text === say(a.lang, "invalid")
+            ? "Invalid date"
+            : a.intent === "clarify"
+              ? "Unclear"
+              : "";
+    run(
+      "INSERT INTO decisions VALUES(NULL,?,?,?,?,?,?,?)",
+      id,
+      Date.now(),
+      a.lang || "en",
+      a.intent || "unknown",
+      flag,
+      Math.round(performance.now() - began),
+      a.model || a.confidence?.includes("MiniLM") ? "Model assisted" : "Rules",
+    );
+    if (flag) log(id, "Review signal", flag);
+    if (
+      blocked ||
+      dispute ||
+      (flag === "Unclear" && old.intent === "clarify")
+    ) {
+      save(id, { ...a, ready: false, why: flag });
+      assign(id, "Ops", flag);
+      return message(id, "Assistant", say(a.lang, "human"));
+    }
     save(id, a);
     log(
       id,
@@ -322,8 +424,11 @@ export async function operator(id: string, op: string, text: string) {
     log(id, "Manual closure", "Desk", "Closed", "Operator");
   else if (op === "refresh") await refresh(id);
   else if (c.owner === "Assistant") throw Error("Take ownership first");
-  else if (op === "resume") assign(id, "Assistant", "Resumed");
-  else if (op === "reject") {
+  else if (op === "resume") {
+    save(id, {});
+    assign(id, "Assistant", "Resumed");
+    if (!c.contact) start(id);
+  } else if (op === "reject") {
     save(id, {});
     log(id, "Proposal rejected", "Operator review", "Human", "Operator");
   } else if (
@@ -337,7 +442,11 @@ export async function operator(id: string, op: string, text: string) {
       op === "approve"
         ? state(id)
         : (await decide(c, {}, text, (p) => pin(c, p))).a;
-    if (!a.ready || !["address", "reattempt", "rto"].includes(a.proposal!))
+    if (
+      !permitted(c, a.proposal, a.lang) ||
+      !a.ready ||
+      !["address", "reattempt", "rto"].includes(a.proposal!)
+    )
       throw Error("Incomplete proposal");
     save(id, a);
     log(
@@ -396,6 +505,15 @@ export function followup(id: string, now = Date.now()) {
   )
     return;
   const elapsed = now - (c.reply || c.contact);
+  const strategy = treatment(id);
+  if (
+    (elapsed >= 900000 && strategy === "Early escalation") ||
+    (elapsed >= 1800000 &&
+      (strategy === "No reminder" ||
+        (["pilot", main].includes(c.tenant) && !settings(c.brand).reminder) ||
+        !permitted(c, undefined, state(id).lang || c.language)))
+  )
+    return assign(id, "Ops", "Reminder suppressed by policy");
   if (elapsed >= 3600000 && c.reminded)
     assign(id, "Ops", "No response after reminder");
   else if (elapsed >= 1800000 && !c.reminded)
@@ -464,9 +582,11 @@ export async function tick() {
   if (busy) return;
   busy = true;
   try {
+    for (const c of all("SELECT id FROM conversations WHERE stage='Delayed'"))
+      await lock(c.id, async () => start(c.id));
     for (const c of all(
       "SELECT id FROM conversations WHERE stage='Waiting' AND coalesce(reply,contact)<? AND reminded<=1",
-      Date.now() - 1800000,
+      Date.now() - 900000,
     ))
       await lock(c.id, async () => followup(c.id));
     for (const a of all(

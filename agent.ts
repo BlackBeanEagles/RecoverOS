@@ -11,6 +11,7 @@ export type Context = {
   why?: string;
   invalid?: boolean;
   model?: string;
+  modelMs?: number;
   addressParts?: {
     house?: string;
     street?: string;
@@ -246,6 +247,7 @@ export async function decide(
   const a: Context = {
     ...old,
     model: undefined,
+    modelMs: undefined,
     lang: l,
     ready: false,
     missing: [],
@@ -596,7 +598,16 @@ export async function decide(
     a.ready = true;
     return reply("reattempt", "confirm", " · " + v.date + " / " + v.slot);
   }
-  const hint = await suggest(input);
+  const began = performance.now();
+  const hint = await suggest(
+    input
+      .replace(/https?:\S+|\S+@\S+/gi, " ")
+      .replace(
+        /(?:my name is|name:|address:|flat |landmark:|पता|முகவரி).*/i,
+        "[redacted]",
+      ),
+  );
+  if (hint) a.modelMs = Math.round(performance.now() - began);
   a.confidence =
     hint && semanticEnabled() ? "MiniLM · " + hint.intent : "Clarify";
   a.model = hint ? JSON.stringify(hint) : undefined;

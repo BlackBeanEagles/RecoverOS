@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Delivery recovery workspace for the Dellivery NDR challenge",
   "scripts": {
-    "test": "node tests.ts",
+    "test": "node tests.ts && node regression.ts && node policy-test.ts && node cloud-test.mjs",
     "build": "next build --webpack",
     "start": "node --env-file-if-exists=.env.local server.ts",
     "check": "tsc --noEmit",
