@@ -7,6 +7,10 @@ An operations workspace for the Dellivery NDR pilot. A failed attempt enters a p
 
 The hosted desk starts on the configured sandbox. To rehearse without sandbox writes, choose Pilot dataset. Search by AWB, city, reason or brand with Ctrl K. Open NDR queue for the full table and save filters in the current browser. Risk radar shows the factors behind each score. The experiment lab runs five strategies on new eligible cases. Brand policies are shared across pilot and sandbox. Use a local database for isolated policy testing.
 
+[Current workspace assessment](docs/FINAL_PROJECT_HANDOVER.md) · [Pilot profile](docs/PILOT_PROFILE.md) · [Implementation and verification](docs/FINAL_IMPLEMENTATION_REPORT.md)
+
+Select a priority row to inspect it. Use ↑ or ↓ to move between shipments and Enter to open one. The right panel separates late posts from uncontacted work. Export CSV downloads the current cohort. Treat its shipment references as private.
+
 ## Run locally
 Use Node 24.11+ and npm. The prepared Windows copy includes the dataset and a local environment file. Double-click **Start RecoverOS.cmd** or run the commands below from the project directory.
 

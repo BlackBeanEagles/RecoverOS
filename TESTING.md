@@ -15,6 +15,8 @@ Use Node 24.11+ from the repository root.
 
 Set TEST_URL to the isolated loopback origin for Chrome. Never run a mutating browser test against customer traffic. The tests in npm test include regression.ts, policy-test.ts and cloud-test.mjs. The cloud fixture checks auth, source isolation, masking and review persistence. Both evaluation scripts require the authorized pilot pack and leave the baseline reports untouched.
 
+Run node desk-test.mjs with TEST_URL pointing to the isolated loopback instance after the two browser suites. The new exception-test.ts in npm test uses an in-memory database, stub transport and a synthetic later delivery. Run the original evaluations in a separate checkout when preserving current JSON artifacts. The current reference copies are docs/evaluation-ops.json and docs/workflow-ops.json.
+
 ## Interpretation
 The supplied 300 conversations are development examples. Both replay scripts freeze Monday in IST to keep relative slots comparable, assume the recorded city, start with the provided language and use a PIN fixture. No incomplete day is reinterpreted as a successful live booking. The small set of repeated templates limits generalization. Intent accuracy uses the expected action as a proxy. Language compares the resulting locale with the supplied preference. Silence has no language score. The policy replay ends at the first action. The workflow replay runs all turns including confirmations and checks for extra writes. Costs are unavailable without expense entries.
 

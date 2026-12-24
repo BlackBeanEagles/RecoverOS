@@ -35,6 +35,52 @@ flowchart TD
  L -->|Delivered| M[Count recovery]
 ```
 
+## Evidence and decision boundaries
+```mermaid
+flowchart LR
+ subgraph Public
+ Chat[Web chat capability]
+ Eval[Flagged evaluation route]
+ end
+ subgraph Private
+ Guard[Scope and ownership]
+ Rules[Script and phrase rules]
+ Hint[Local MiniLM hint]
+ Confirm[Policy and consent]
+ Queue[Stable write key]
+ Read[Read shipment]
+ Review[Operator evidence and replay]
+ end
+ Chat --> Guard
+ Eval --> Guard
+ Guard --> Rules
+ Rules -->|Ambiguous| Hint
+ Hint --> Confirm
+ Rules --> Confirm
+ Confirm -->|Authorized| Queue
+ Queue --> TMS[Sandbox]
+ TMS -->|Success or uncertainty| Read
+ Read -->|Conflict| Review
+ Read -->|Match| Monitor[Watch for delivery]
+ Review -->|Read only| Rules
+```
+
+```mermaid
+erDiagram
+ tenants ||--o{ shipments : scopes
+ shipments ||--o{ ndr_events : generates
+ ndr_events ||--|| conversations : identifies
+ conversations ||--o{ decisions : records
+ conversations ||--o{ messages : contains
+ conversations ||--o{ reviews : receives
+ reviews ||--o| review_details : labels
+ messages ||--o{ review_details : anchors
+ conversations ||--o{ recovery_actions : queues
+ recovery_actions ||--o{ action_attempts : reconciles
+ conversations ||--o| exposures : joins
+ experiments ||--o{ exposures : assigns
+```
+
 ## Storage and trust boundaries
 A tenant is indexed by a key digest. AES-256-GCM encrypts the key using a process secret, random IV and authentication tag. Only the configured operations tenant and isolated pilot rows are exposed through the console. The chat URL fragment contains a random conversation capability. Browser scripts submit that capability with a message to /api/chat. Operator actions require the desk account outside local mode. /api/eval is independently gated and uses the supplied tenant key.
 
