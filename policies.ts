@@ -185,21 +185,44 @@ export const experiments = (t: string) =>
     "SELECT id,name,brand,reason,strategy,status,created FROM experiments WHERE tenant=? ORDER BY created DESC",
     t,
   );
+import { issues, targets } from "./quality.ts";
 export function recordReview(id: string, data: any) {
   const review = z
     .object({
+      category: z.enum(issues).optional(),
+      target: z.enum(targets).optional(),
       expected: z.string().min(2).max(160),
       verdict: z.enum(["Correct", "Incorrect", "Ambiguous"]),
       reason: z.string().min(2).max(180),
     })
     .parse(data);
-  run(
+  if (review.verdict === "Incorrect" && !review.category)
+    throw Error("Select an error category");
+  const msg = one(
+    "SELECT id FROM messages WHERE cid=? AND actor='Customer' ORDER BY id DESC LIMIT 1",
+    id,
+  );
+  if (data.mid !== undefined && data.mid !== (msg?.id ?? null))
+    throw Error("Conversation changed");
+  const result = one(
+    "SELECT stage,json_extract(body,'$.intent') intent FROM conversations JOIN conversation_states ON cid=id WHERE id=?",
+    id,
+  );
+  const row = run(
     "INSERT INTO reviews VALUES(NULL,?,?,?,?,?)",
     id,
     Date.now(),
     review.verdict,
     evidence(review.expected),
     evidence(review.reason),
+  );
+  run(
+    "INSERT INTO review_details VALUES(?,?,?,?,?)",
+    row.lastInsertRowid,
+    review.category || null,
+    msg?.id ?? null,
+    [result.intent, result.stage].filter(Boolean).join(" · "),
+    review.target || null,
   );
   log(id, "Quality review", review.verdict, undefined, "Operator");
 }

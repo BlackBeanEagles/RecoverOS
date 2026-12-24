@@ -79,7 +79,7 @@ async function serve(req: IncomingMessage, res: ServerResponse) {
   // mismatched versions are never overwritten.
   const write =
     (req.method === "POST" &&
-      !["/api/interpret", "/api/chat/history"].includes(path)) ||
+      !["/api/replay", "/api/interpret", "/api/chat/history"].includes(path)) ||
     !snap.etag;
   if (scheduled && snap.bytes.readDoubleBE(0) > Date.now()) {
     res.writeHead(409);

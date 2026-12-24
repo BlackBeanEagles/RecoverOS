@@ -231,6 +231,8 @@ export async function decide(
   const raw = input.trim().toLowerCase().replaceAll("’", "'");
   // Remove only a negated option when a clear replacement follows.
   const s = raw
+      .replace(/\btom(?:morow|morrow|orow|rw)\b/g, "tomorrow")
+      .replace(/\beven(?:ng|in)\b/g, "evening")
       .replace(
         /(?:i )?(?:don't want to cancel|don't cancel|do not cancel|cancel mat karo)[.,! ]+(?=.*(?:deliver|tomorrow|bhej|today))/,
         "",
@@ -266,7 +268,7 @@ export async function decide(
   if (stop(s)) return reply("opt_out", "opt_out", "", "opt-out");
   if (!s) return reply("no_reply", "reminder");
   if (
-    /^(?:please )?(?:speak|reply|talk|chat|use|continue)(?: to me)?(?: in)? (?:english|tamil|hindi|hinglish)(?: now| please)?[.!]?$/i.test(
+    /^(?:please )?(?:speak|reply|talk|chat|use|continue|switch)(?: to me)?(?: in)? (?:english|tamil|hindi|hinglish)(?: now| please)?[.!]?$/i.test(
       raw,
     )
   ) {
@@ -293,7 +295,7 @@ export async function decide(
     );
   }
   if (
-    /changed my mind|forget that|hold on|wait a minute|not sure|don't want to cancel|don’t want to cancel|कल नहीं|kal nahi|never mind|मत भेजो/.test(
+    /don.t (?:return|reschedule)|do not (?:return|reschedule)|changed my mind|forget that|hold on|wait a minute|not sure|don't want to cancel|don’t want to cancel|कल नहीं|kal nahi|never mind|मत भेजो/.test(
       s,
     )
   ) {

@@ -33,6 +33,7 @@ CREATE TABLE IF NOT EXISTS opt_outs(shipment TEXT PRIMARY KEY REFERENCES shipmen
 CREATE TABLE IF NOT EXISTS courier_evidence(event TEXT PRIMARY KEY REFERENCES ndr_events,remark TEXT);
 CREATE TABLE IF NOT EXISTS brand_rules(brand TEXT PRIMARY KEY,body TEXT);
 CREATE TABLE IF NOT EXISTS reviews(id INTEGER PRIMARY KEY,cid TEXT REFERENCES conversations,at INTEGER,verdict TEXT,expected TEXT,reason TEXT);
+CREATE TABLE IF NOT EXISTS review_details(review INTEGER PRIMARY KEY REFERENCES reviews,category TEXT,mid INTEGER REFERENCES messages,actual TEXT,target TEXT);
 CREATE TABLE IF NOT EXISTS decisions(id INTEGER PRIMARY KEY,cid TEXT REFERENCES conversations,at INTEGER,lang TEXT,intent TEXT,flag TEXT,ms INTEGER,engine TEXT);
 CREATE TABLE IF NOT EXISTS experiments(id TEXT PRIMARY KEY,tenant TEXT REFERENCES tenants,name TEXT,brand TEXT,reason TEXT,strategy TEXT,status TEXT,created INTEGER);
 CREATE TABLE IF NOT EXISTS exposures(cid TEXT PRIMARY KEY REFERENCES conversations,experiment TEXT REFERENCES experiments,brand TEXT,reason TEXT,arm TEXT,assigned INTEGER,exposed INTEGER);

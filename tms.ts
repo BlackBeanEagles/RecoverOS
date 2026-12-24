@@ -46,7 +46,15 @@ export async function api(
         signal: AbortSignal.timeout(10000),
       });
       status = res.status;
-      retry = Number(res.headers.get("Retry-After")) || 0;
+      const after = res.headers.get("Retry-After");
+      retry = after
+        ? Math.max(
+            0,
+            Number.isFinite(+after)
+              ? +after
+              : (Date.parse(after) - Date.now()) / 1000,
+          ) || 0
+        : 0;
       if (res.ok) return (await res.json()) as any;
     } catch {
       status = 0;

@@ -26,6 +26,7 @@ import {
   sync,
   webhook,
 } from "./workflow.ts";
+import { decide } from "./agent.ts";
 import { lookup, api } from "./tms.ts";
 import {
   configure,
@@ -175,7 +176,10 @@ export async function handler(
     }
     if (path === "/api/overview") {
       const cases = all(
-        `SELECT c.id,c.awb,c.city,c.reason,c.brand,c.language,c.stage,c.mode,c.courier,c.at,c.deadline,c.attempt,c.contact,c.reply,c.closed,c.owner,c.received,c.status,
+        `SELECT c.id,c.awb,c.city,c.reason,c.brand,c.language,c.stage,c.mode,c.courier,c.at,c.deadline,c.attempt,c.contact,c.reply,c.closed,c.owner,c.received,c.status,c.reminded,x.assigned,z.category,
+ EXISTS(SELECT 1 FROM courier_evidence WHERE event=c.event) proof,
+ (SELECT min(at) FROM shipment_timeline WHERE cid=c.id AND stage='Delivered') deliveredAt,
+ (SELECT min(updated) FROM recovery_actions WHERE cid=c.id AND state='Verified' AND kind IN ('address','payment-mode','reattempt')) verifiedAt,
  (SELECT state FROM recovery_actions WHERE cid=c.id ORDER BY at DESC LIMIT 1) execution,
  json_extract(s.body,'$.modelMs') modelMs,coalesce(d.intent,json_extract(s.body,'$.intent')) detected,
  EXISTS(SELECT 1 FROM human_assignments WHERE cid=c.id AND owner!='Assistant') intervened,
@@ -186,17 +190,19 @@ export async function handler(
  EXISTS(SELECT 1 FROM recovery_actions WHERE cid=c.id AND state='Verified' AND kind IN ('address','payment-mode','reattempt')) accepted
  FROM cases c JOIN conversation_states s ON s.cid=c.id LEFT JOIN decisions d ON d.id=(SELECT max(id) FROM decisions WHERE cid=c.id)
  LEFT JOIN reviews v ON v.id=(SELECT max(id) FROM reviews WHERE cid=c.id)
- LEFT JOIN exposures x ON x.cid=c.id WHERE c.tenant=? ORDER BY c.at DESC`,
+ LEFT JOIN review_details z ON z.review=v.id LEFT JOIN exposures x ON x.cid=c.id WHERE c.tenant=? ORDER BY c.at DESC`,
         t,
       );
       const health = one(
-        "SELECT count(*) calls,sum(code BETWEEN 200 AND 299) success,max(CASE WHEN code BETWEEN 200 AND 299 THEN at END) last,sum(at>?) rpm FROM integration_health WHERE tenant=?",
+        "SELECT count(*) calls,sum(code BETWEEN 200 AND 299) success,max(CASE WHEN code BETWEEN 200 AND 299 THEN at END) last,sum(code=429) limited,sum(code>=500 OR code=0) failed,sum(at>?) rpm FROM integration_health WHERE tenant=?",
         Date.now() - 60000,
         main,
       );
       return reply({
         cases,
         health,
+        revision: env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7),
+        environment: env.VERCEL_ENV || "local",
         brands: all(
           "SELECT brand FROM brand_configs UNION SELECT DISTINCT brand FROM cases WHERE tenant=?",
           t,
@@ -231,6 +237,28 @@ export async function handler(
       changeExperiment(t, data);
       return reply({ ok: true });
     }
+    if (path === "/api/replay" && post) {
+      const id = z.string().uuid().parse(data.id);
+      if (!t || get(id)?.tenant !== t) return reply({}, 404);
+      const row = one(
+        "SELECT m.text,z.target FROM reviews v JOIN review_details z ON v.id=z.review JOIN messages m ON m.id=z.mid AND v.cid=m.cid WHERE v.cid=? AND v.id=?",
+        id,
+        z.number().int().parse(data.review),
+      );
+      if (!row?.target) return reply({}, 404);
+      const c = get(id);
+      const { a } = await decide(
+        { mode: c.mode, reason: c.reason, city: c.city, language: c.language },
+        {},
+        row.text,
+        async () => false,
+      );
+      return reply({
+        expected: row.target,
+        actual: a.intent,
+        match: a.intent === row.target,
+      });
+    }
     if (path === "/api/case") {
       const id = url.searchParams.get("id") || "";
       if (!t || get(id)?.tenant !== t) return reply({}, 404);
@@ -239,7 +267,7 @@ export async function handler(
           const text = input.parse(data.text || "");
           if (data.op === "start") start(id);
           else if (data.op === "reply") await turn(id, text);
-          else if (data.op === "review") recordReview(id, data);
+          else if (data.op === "review") tx(() => recordReview(id, data));
           else if (data.op === "cost")
             run(
               "INSERT INTO recovery_metrics VALUES(NULL,?,?,?,?)",
@@ -262,7 +290,10 @@ export async function handler(
           )?.remark || "",
         ),
         assignment: assignment(id),
-        reviews: all("SELECT * FROM reviews WHERE cid=? ORDER BY id DESC", id),
+        reviews: all(
+          "SELECT v.*,z.mid,z.category,z.actual,z.target FROM reviews v LEFT JOIN review_details z ON v.id=z.review WHERE v.cid=? ORDER BY v.id DESC",
+          id,
+        ),
         messages: all("SELECT * FROM messages WHERE cid=? ORDER BY id", id),
         timeline: all(
           "SELECT * FROM shipment_timeline WHERE cid=? ORDER BY id DESC",

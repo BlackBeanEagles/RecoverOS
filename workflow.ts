@@ -18,6 +18,7 @@ import {
   permitted,
   enroll,
   expose,
+  assignment,
   treatment,
   safeText,
 } from "./policies.ts";
@@ -95,7 +96,11 @@ export function start(id: string) {
     }
     const x = enroll(c),
       strategy = treatment(id);
-    expose(id);
+    if (
+      x?.status === "Running" &&
+      ["Manual review", "Delayed contact"].includes(x.strategy)
+    )
+      expose(id);
     if (strategy === "Manual review") {
       assign(id, "Ops", "Experiment manual review");
       return [];
@@ -321,11 +326,16 @@ export async function turn(id: string, input: string) {
       action ||
       a.proposal ||
       (a.intent === "prepaid" ? "payment-mode" : undefined);
+    if (kind === "payment-mode" && permitted(c, kind, a.lang)) {
+      const study = assignment(id);
+      if (study?.status === "Running" && study.strategy === "Review prepaid")
+        expose(id);
+    }
     const blocked =
       !permitted(c, kind, a.lang) ||
       (kind === "payment-mode" && treatment(id) === "Review prepaid");
     const dispute =
-      /no (?:one|call|attempt)|nobody (?:called|came)|never (?:called|came|visited)|fake attempt|koi nahi aaya|कोई नहीं आया|யாரும் வரவில்லை/i.test(
+      /no (?:one|call|attempt)|nobody (?:called|came|rang|visited)|never (?:called|came|visited)|didn['’]?t (?:call|visit|come)|fake attempt|koi nahi aaya|call nahi (?:kiya|aaya)|कोई नहीं आया|कॉल नहीं किया|யாரும் வரவில்லை|அழைக்கவில்லை/i.test(
         input,
       );
     const flag = blocked
@@ -442,7 +452,9 @@ export async function operator(id: string, op: string, text: string) {
   } else if (
     op === "send" &&
     text.trim() &&
-    !/discount|free delivery|refund|https?:|छूट|தள்ளுபடி/i.test(text)
+    !/discount|free delivery|refund|https?:|छूट|रिफंड|पैसे वापस|தள்ளுபடி|பணம் திரும்ப|ரீஃபண்ட்/i.test(
+      text,
+    )
   )
     message(id, "Operator", text);
   else if (op === "propose" || op === "approve") {
@@ -521,7 +533,17 @@ export function followup(id: string, now = Date.now()) {
     (c.reminded
       ? c.reply || c.contact
       : Math.max(c.reply || c.contact, lastPost || 0));
-  const strategy = treatment(id);
+  const strategy = treatment(id),
+    study = assignment(id);
+  if (
+    !c.reminded &&
+    study?.status === "Running" &&
+    ((study.strategy === "Early escalation" && elapsed >= 900000) ||
+      (study.strategy === "No reminder" &&
+        elapsed >= 1800000 &&
+        settings(c.brand).reminder))
+  )
+    expose(id);
   if (
     (elapsed >= 900000 && strategy === "Early escalation") ||
     (elapsed >= 1800000 &&
