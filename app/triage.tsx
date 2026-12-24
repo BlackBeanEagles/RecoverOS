@@ -80,7 +80,7 @@ export function exportReport(rows: Case[], source: string, now: number) {
   };
   const totals = progression(rows);
   const report = [
-    ["RecoverOS", source, new Date(now).toISOString()],
+    ["RecoverOS · Confidential", source, new Date(now).toISOString()],
     [
       ...stages.map(([name]) => name),
       "SLA %",
@@ -391,6 +391,13 @@ export function Workbench({ p, period, points }: any) {
             <small>
               First post delay · Median {quant(0.5)} · P90 {quant(0.9)}
             </small>
+            <div className="pager4">
+              {["Unassigned", "Human review"].map((k, i) => (
+                <button key={k} onClick={() => drill(i ? "Human review" : k)}>
+                  {k} · {num(group(k).length)}
+                </button>
+              ))}
+            </div>
             {urgent.map((x) => (
               <button className="breach" key={x.id} onClick={() => nav(1, x)}>
                 <b>{x.awb}</b>
@@ -399,11 +406,11 @@ export function Workbench({ p, period, points }: any) {
                   {(x.contact || now) >= x.deadline ? "late" : "left"}
                 </span>
                 <small>
-                  Due {stamp(x.deadline)} ·{" "}
+                  Failed {stamp(x.at)} · Due {stamp(x.deadline)} ·{" "}
                   {x.contact ? "Posted " + stamp(x.contact) : "No post"}
                 </small>
                 <small>
-                  {owner(x)} · {action(x)}
+                  {owner(x)} · {x.stage} · {action(x)}
                 </small>
               </button>
             ))}
@@ -531,7 +538,7 @@ function QuickEvidence({ source, r }: { source: string; r: Case }) {
     </div>
   );
 }
-export function Evidence({ r, detail }: any) {
+export function Evidence({ r, detail, stamp }: any) {
   return (
     <div className="guidance">
       <h4>
@@ -560,6 +567,34 @@ export function Evidence({ r, detail }: any) {
           : r.execution || "No write recorded"}
       </small>
       <small>Courier · {detail?.remark || "Evidence unavailable"}</small>
+      <small>
+        Policy ·{" "}
+        {detail.timeline.find((e: any) => e.event === "Policy check")
+          ?.evidence || "No recorded check"}
+      </small>
+      {detail.actions.length > 0 && (
+        <details>
+          <summary>Transport history ({detail.actions.length})</summary>
+          {detail.actions.map((a: any) => (
+            <div key={a.id}>
+              <b>
+                {a.kind} · {a.state}
+              </b>
+              <small title={a.id}>
+                Action {a.id.slice(0, 12)} · {stamp(a.at)}
+              </small>
+              {detail.attempts
+                ?.filter((b: any) => b.action === a.id)
+                .map((b: any, i: number) => (
+                  <small key={i}>
+                    {stamp(b.at)} · {b.result}
+                  </small>
+                ))}
+              <small>Last update · {stamp(a.updated)}</small>
+            </div>
+          ))}
+        </details>
+      )}
     </div>
   );
 }

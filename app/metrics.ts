@@ -83,6 +83,7 @@ export const segments: Record<string, (c: Case, now: number) => boolean> = {
     ]),
   ),
   All: () => true,
+  "Human review": (r) => r.owner === "Operator" && !r.closed,
   Unassigned: (r) => r.owner === "Ops" && !r.closed,
   Disputed: (r) => !!r.disputed,
   Responded: (r) => !!r.reply,
@@ -161,7 +162,7 @@ export function stats(rows: Case[], now: number) {
       closed.map((r) => Math.max(0, r.closed - r.received) / 60000),
     ),
     per:
-      verified && coverage === n
+      verified && rows.every((r) => r.costCategories === 4)
         ? "₹" +
           (rows.reduce((a, b) => a + Number(b.cost), 0) / verified).toFixed(2)
         : "—",

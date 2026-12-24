@@ -38,6 +38,7 @@ export type Case = {
   deliveredAt: number;
   proof: number;
   category: string;
+  costCategories: number;
   lastMessage: number;
   actionable: number;
   confirmed: number;
@@ -170,6 +171,10 @@ async function api(path: string, data?: any) {
   );
   if (r.status === 401 && location.pathname === "/")
     throw Error("Sign in to the operations desk");
+  if (r.status === 503)
+    throw Error(
+      "Service unavailable. Retry shortly. If this persists, check private storage and deployment credentials.",
+    );
   if (!r.ok)
     throw Error("Request failed. Check case status, input and TMS connection.");
   return r.json();
@@ -264,36 +269,46 @@ export default function Home() {
   const priority = (c: Case) => score(c, now);
   const val = (c: Case, k: string) =>
     String(
-      k === "execution"
-        ? c.execution || "No write"
-        : k === "owner" && c.owner === "Ops"
-          ? "Unassigned"
-          : k === "proof"
-            ? c.proof
-              ? "Remark available"
-              : "No remark"
-            : k === "language"
-              ? c.lang || c.language
-              : k === "category"
-                ? c.category || "Uncategorized"
-                : k === "attention"
-                  ? ["Overdue", "At risk"].includes(sla(c)) ||
-                    c.stage === "Human"
-                    ? "Needs attention"
-                    : "Other"
-                  : k === "date"
-                    ? date(c.at)
-                    : k === "priority"
-                      ? priority(c) >= 70
-                        ? "High"
-                        : "Normal"
-                      : k === "sla"
-                        ? sla(c)
-                        : k === "resolution"
-                          ? c.closed
-                            ? Math.round((c.closed - c.at) / 3600000) + " h"
-                            : "Open"
-                          : c[k as keyof Case],
+      k === "verification"
+        ? rescued(c)
+          ? "Delivered after verification"
+          : c.accepted
+            ? "Recovery write verified"
+            : c.acknowledged
+              ? "Acknowledged only"
+              : c.execution === "Simulated"
+                ? "Simulation"
+                : "No verified recovery"
+        : k === "execution"
+          ? c.execution || "No write"
+          : k === "owner" && c.owner === "Ops"
+            ? "Unassigned"
+            : k === "proof"
+              ? c.proof
+                ? "Remark available"
+                : "No remark"
+              : k === "language"
+                ? c.lang || c.language
+                : k === "category"
+                  ? c.category || "Uncategorized"
+                  : k === "attention"
+                    ? ["Overdue", "At risk"].includes(sla(c)) ||
+                      c.stage === "Human"
+                      ? "Needs attention"
+                      : "Other"
+                    : k === "date"
+                      ? date(c.at)
+                      : k === "priority"
+                        ? priority(c) >= 70
+                          ? "High"
+                          : "Normal"
+                        : k === "sla"
+                          ? sla(c)
+                          : k === "resolution"
+                            ? c.closed
+                              ? Math.round((c.closed - c.at) / 3600000) + " h"
+                              : "Open"
+                            : c[k as keyof Case],
     );
   const f = rows
     .filter(
@@ -521,6 +536,7 @@ export default function Home() {
     replies = f.filter((r) => r.reply).length,
     writes = f.filter((r) => r.execution === "Verified").length,
     verified = f.filter(rescued).length;
+  const complete = f.length > 0 && f.every((r) => r.costCategories === 4);
   const expenseCases = new Map(f.map((r) => [r.id, r]));
   const expenses = (data?.costs || []).filter((item: any) =>
     expenseCases.has(item.cid),
@@ -529,10 +545,7 @@ export default function Home() {
     human = active.filter((r) => r.stage === "Human"),
     cost = f.reduce((a, r) => a + (r.cost || 0), 0),
     recorded = f.some((r) => r.cost != null),
-    per =
-      verified && n === f.filter((r) => r.cost != null).length
-        ? "₹" + num(cost / verified)
-        : "—";
+    per = verified && complete ? "₹" + num(cost / verified) : "—";
   const scenario = f.filter(
       (r) => attempt === "All" || String(r.attempt) === attempt,
     ),
@@ -858,6 +871,7 @@ export default function Home() {
                 "priority",
                 "owner",
                 "execution",
+                "verification",
                 "status",
                 "proof",
                 "mode",
@@ -876,7 +890,23 @@ export default function Home() {
             </button>
           )}
           {data?.source !== source ? (
-            <article>Loading shipment data…</article>
+            <article>
+              {notice ? (
+                <>
+                  <h3>Shipment data unavailable</h3>
+                  <Btn
+                    onClick={() => {
+                      A("");
+                      refresh();
+                    }}
+                  >
+                    Retry loading
+                  </Btn>
+                </>
+              ) : (
+                "Loading shipment data…"
+              )}
+            </article>
           ) : (
             <>
               {!n && tab < 10 && !(workspace && c) && (
@@ -1126,7 +1156,9 @@ export default function Home() {
                   </article>
                   <article className="info">
                     <h3>Shipment details</h3>
-                    {detail?.cid === cid && <Evidence r={c} detail={detail} />}
+                    {detail?.cid === cid && (
+                      <Evidence r={c} detail={detail} stamp={stamp} />
+                    )}
                     {pair("Failure", fmt(c.reason))}
                     {pair("Attempt", c.attempt)}
                     {pair("Payment", c.mode)}
@@ -1336,15 +1368,11 @@ export default function Home() {
                     )}
                     {pair(
                       "Per contact",
-                      n === f.filter((r) => r.cost != null).length && contact
-                        ? "₹" + num(cost / contact)
-                        : "—",
+                      complete && contact ? "₹" + num(cost / contact) : "—",
                     )}
                     {pair(
                       "Per two-way chat",
-                      n === f.filter((r) => r.cost != null).length && replies
-                        ? "₹" + num(cost / replies)
-                        : "—",
+                      complete && replies ? "₹" + num(cost / replies) : "—",
                     )}
                     {["Model", "Messaging", "Voice", "Human"].map((k) =>
                       pair(
@@ -1362,7 +1390,10 @@ export default function Home() {
                     <small>
                       Manual expense coverage{" "}
                       {f.filter((r) => r.cost !== null).length} of {n} cases.
-                      Unit costs require entries for every selected case.
+                      {f.filter((r) => r.costCategories === 4).length} fully
+                      itemized. Unit costs require all four categories per case.
+                      Record zero only for confirmed zero spend. Manual entries
+                      may be incomplete.
                     </small>
                     {expenses.length > 0 && (
                       <details className="review">
@@ -1399,9 +1430,7 @@ export default function Home() {
                     {pair("Avoided cost", "₹" + num(savings))}
                     {pair(
                       "Net benefit",
-                      f.every((r) => r.cost != null) && recorded
-                        ? "₹" + num(savings - cost)
-                        : "—",
+                      complete && recorded ? "₹" + num(savings - cost) : "—",
                     )}
                     <small>
                       Scenario only. A holdout group is required to measure

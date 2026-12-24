@@ -1,5 +1,5 @@
 import { get, put } from "@vercel/blob";
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHmac, timingSafeEqual } from "node:crypto";
 import { readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -49,6 +49,46 @@ async function serve(req: IncomingMessage, res: ServerResponse) {
   const cfg = env;
   if (!cfg.BLOB_READ_WRITE_TOKEN || !cfg.APP_SECRET || !cfg.OPS_PASSWORD)
     throw Error("Configure deployment");
+  // A short-lived, host-only preview session lets reviewers use the static desk
+  // after authenticating to the same /api/unlock route with HTTP Basic.
+  const basic =
+    "Basic " + Buffer.from("ops:" + cfg.OPS_PASSWORD).toString("base64");
+  if (preview) {
+    const sign = (until: string) =>
+      createHmac("sha256", cfg.APP_SECRET!)
+        .update(JSON.stringify([name, until, cfg.OPS_PASSWORD]))
+        .digest("hex");
+    const cookie = req.headers.cookie?.match(
+      /(?:^|;\s*)__Host-recoverPreview=(\d{13})\.([0-9a-f]{64})(?:;|$)/,
+    );
+    if (
+      !req.headers.authorization &&
+      cookie &&
+      Number(cookie[1]) > Date.now() &&
+      timingSafeEqual(Buffer.from(sign(cookie[1])), Buffer.from(cookie[2]))
+    ) {
+      req.headers.authorization = basic;
+    }
+    if (
+      req.method === "GET" &&
+      path === "/api/unlock" &&
+      req.headers.authorization === basic
+    ) {
+      const until = String(Date.now() + 1800000);
+      res.writeHead(302, {
+        "Set-Cookie":
+          "__Host-recoverPreview=" +
+          until +
+          "." +
+          sign(until) +
+          "; Path=/; Max-Age=1800; Secure; HttpOnly; SameSite=Strict",
+        Location: "/",
+        "Cache-Control": "no-store",
+      });
+      res.end();
+      return;
+    }
+  }
   const remote =
     (req.method === "POST" &&
       cfg.ENABLE_EVAL === "1" &&
@@ -59,11 +99,7 @@ async function serve(req: IncomingMessage, res: ServerResponse) {
       !!cfg.WEBHOOK_SECRET &&
       path === "/hooks/" + cfg.WEBHOOK_SECRET) ||
     path === "/api/tick";
-  if (
-    !remote &&
-    req.headers.authorization !==
-      "Basic " + Buffer.from("ops:" + cfg.OPS_PASSWORD).toString("base64")
-  ) {
+  if (!remote && req.headers.authorization !== basic) {
     res.writeHead(401, {
       "WWW-Authenticate": 'Basic realm="RecoverOS"',
       "Cache-Control": "no-store",

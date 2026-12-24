@@ -4,6 +4,20 @@ import { Button as Btn } from "./button";
 import { mean, stats, duration, segments, score, ratio } from "./metrics";
 import { RiskDetails } from "./operations";
 import type { Case } from "./page";
+function interval(k: number, n: number) {
+  if (!n) return "—";
+  const z = 1.96,
+    p = k / n,
+    d = 1 + (z * z) / n,
+    m = (p + (z * z) / (2 * n)) / d,
+    h = (z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n))) / d;
+  return (
+    Math.max(0, 100 * (m - h)).toFixed(1) +
+    "–" +
+    Math.min(100, 100 * (m + h)).toFixed(1) +
+    "%"
+  );
+}
 export function Policies({ data, act, busy }: any) {
   return (
     <>
@@ -207,6 +221,7 @@ export function Lab({ f, now, source, data, act, src, busy, fmt }: any) {
                     "Verified ≤7d",
                     "Unresolved at 7d",
                     "Yield at 7d",
+                    "95% interval",
                     "Opt-out",
                     "SLA",
                     "Response",
@@ -258,6 +273,7 @@ export function Lab({ f, now, source, data, act, src, busy, fmt }: any) {
                         delivered.length,
                         missing.length,
                         ratio(delivered.length, mature.length),
+                        interval(delivered.length, mature.length),
                         ratio(
                           rows.filter((r: Case) => r.stage === "Opted out")
                             .length,
@@ -304,7 +320,8 @@ export function Lab({ f, now, source, data, act, src, busy, fmt }: any) {
             include enrollment as exposure. Seven-day yield includes all mature
             assignments, even unresolved ones. First post uses contacted cases
             and time since failure. Expenses and response describe the full arm
-            to date. Small groups can fluctuate widely. No significance test.
+            to date. Small groups can fluctuate widely. Wilson intervals
+            describe each arm independently. No significance test.
           </small>
         </article>
       ))}

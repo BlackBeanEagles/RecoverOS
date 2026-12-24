@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width" />
+  <meta name="referrer" content="no-referrer" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'"
+  />
+  <title>RecoverOS • Submission verification</title>
+  <style>
+    body {
+      font: 16px/1.6 system-ui;
+      background: #f1f4fa;
+      color: #152649;
+      margin: 7vh auto;
+      max-width: 680px;
+      padding: 20px;
+    }
+    main {
+      background: white;
+      padding: 30px;
+      border-radius: 14px;
+    }
+    button,
+    a {
+      font: inherit;
+      background: #263d84;
+      border: 0;
+      padding: 9px 16px;
+      color: white;
+      border-radius: 6px;
+      display: inline-block;
+      cursor: pointer;
+      margin: 10px 0;
+    }
+    button:disabled {
+      opacity: 0.5;
+    }
+    pre {
+      white-space: pre-wrap;
+      color: #205d4d;
+    }
+    input {
+      max-width: 100%;
+    }
+  </style>
+  <main>
+    <small>RECOVEROS / SUBMISSION PREVIEW</small>
+    <h1>Verify the sandbox workflow</h1>
+    <p>
+      Use a fresh disposable test shipment only. This will book one evening
+      reattempt, repeat confirmation and opt the shipment out. It also imports
+      the next sandbox page into the private desk. Check the resulting shipment
+      separately in the TMS.
+    </p>
+    <label
+      >Local test configuration <input id="file" type="file" accept=".json"
+    /></label>
+    <p><button id="run" disabled>Run sandbox verification</button></p>
+    <pre id="log" role="status"></pre>
+    <a href="/">Open operations desk</a>
+  </main>
+  <script>
+    const file = document.querySelector("#file"),
+      run = document.querySelector("#run"),
+      log = document.querySelector("#log");
+    file.onchange = () => (run.disabled = !file.files.length);
+    const line = (s) => (log.textContent += s + "\n");
+    const ensure = (ok, s) => {
+      if (!ok) throw Error(s);
+    };
+    run.onclick = async () => {
+      run.disabled = true;
+      log.textContent = "";
+      try {
+        const cfg = JSON.parse(await file.files[0].text());
+        file.value = "";
+        ensure(
+          cfg.origin === location.origin &&
+            cfg.disposable === true &&
+            cfg.password &&
+            cfg.tms_api_key &&
+            cfg.awb &&
+            /^\d{4}-\d{2}-\d{2}$/.test(cfg.date),
+          "Check configuration and host",
+        );
+        const auth = await fetch("/api/unlock", {
+          headers: { Authorization: "Basic " + btoa("ops:" + cfg.password) },
+          redirect: "manual",
+        });
+        ensure(auth.type === "opaqueredirect", "Login failed");
+        async function request(path, body) {
+          const r = await fetch("/api/" + path, {
+            method: body ? "POST" : "GET",
+            headers: { "Content-Type": "application/json" },
+            body: body ? JSON.stringify(body) : undefined,
+            redirect: "error",
+            cache: "no-store",
+          });
+          ensure(
+            r.status === 200,
+            "HTTP " + r.status + " during " + path.split("/")[0],
+          );
+          return r.json();
+        }
+        const overview = () => request("overview?source=live");
+        const info = await overview();
+        ensure(
+          info.environment === "preview" && info.eval && info.live,
+          "Preview configuration unavailable",
+        );
+        line("Preview " + info.revision + " · " + (info.model || "rules"));
+        const schema = (x, start = false) => {
+          ensure(
+            Object.keys(x).sort().join(",") ===
+              (start ? "conversation_id,messages" : "messages") &&
+              Array.isArray(x.messages) &&
+              x.messages.every(
+                (m) =>
+                  Object.keys(m).join() === "text" &&
+                  typeof m.text === "string" &&
+                  m.text.trim(),
+              ),
+            "Unexpected response contract",
+          );
+        };
+        const root = "eval/conversations";
+        const s = await request(root, {
+          awb: cfg.awb,
+          tms_api_key: cfg.tms_api_key,
+        });
+        schema(s, true);
+        ensure(
+          typeof s.conversation_id === "string" && s.messages.length,
+          "Missing greeting",
+        );
+        const send = async (text) => {
+          const x = await request(
+            root + "/" + encodeURIComponent(s.conversation_id) + "/messages",
+            { text },
+          );
+          schema(x);
+          return x.messages;
+        };
+        const row = async () => {
+          const c = (await overview()).cases.find(
+            (c) => c.id === s.conversation_id,
+          );
+          ensure(c && c.awb === cfg.awb, "Missing persisted case");
+          return c;
+        };
+        ensure(
+          (await send(cfg.date + " evening")).length &&
+            !(await row()).execution,
+          "Unexpected proposal state",
+        );
+        line("Both evaluation contracts passed · no premature write");
+        await send("Yes");
+        await send("Yes");
+        const c = await row();
+        ensure(
+          c.confirmed && c.accepted && c.stage === "Monitoring",
+          "Recovery action unverified",
+        );
+        line("Confirmed and verified · awaiting delivery");
+        await send("STOP");
+        ensure(
+          !(await send("hello")).length && (await row()).stage === "Opted out",
+          "Suppression failed",
+        );
+        line("Opt-out persisted · no later reply");
+        await request("sync", {});
+        const after = await overview();
+        line(
+          after.cases.length +
+            " sandbox cases · independently verify booking count and suppression in the TMS",
+        );
+      } catch (e) {
+        line(
+          "Check stopped · " +
+            (e instanceof SyntaxError
+              ? "Invalid input"
+              : e.message.slice(0, 90)),
+        );
+      }
+    };
+  </script>
+</html>

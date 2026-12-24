@@ -29,6 +29,23 @@ for (const phrase of [
   assert(!withdrawn.action && !withdrawn.a.ready, phrase);
   assert(!(await ask("yes", withdrawn.a)).action, phrase);
 }
+for (const msg of [
+  "maybe tomorrow evening",
+  "Friday morning",
+  "perhaps tomorrow",
+  "02/03/2027 evening",
+]) {
+  const t = await ask(msg, example.a);
+  assert(!t.a.ready && !t.action, msg);
+  assert(!(await ask("yes", t.a)).action, msg);
+}
+for (const msg of [
+  "STOP please",
+  "STOP, now",
+  "don't contact me",
+  "stop messaging me",
+])
+  assert.equal((await ask(msg, example.a)).action, "opt-out");
 const next = await ask("I don't want to cancel. Please deliver tomorrow.");
 assert.equal(next.a.fields?.date, day(1, now));
 const later = await ask("Kal nahi, parso bhejna.", next.a);

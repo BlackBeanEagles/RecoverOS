@@ -29,7 +29,14 @@ await build({
     js: "import { createRequire } from 'node:module'; const require=createRequire(import.meta.url);process.env.RECOVER_CLOUD=String(1);",
   },
 });
-// Branch builds exercise the bundled authentication boundary and isolated fixtures.
+// The private submission deployment includes a manual, disposable-tenant smoke test.
+if (
+  process.env.VERCEL_ENV === "preview" &&
+  process.env.VERCEL_GIT_COMMIT_REF === "submission"
+) {
+  copyFileSync("submission-check.html", "out/submission-check.html");
+}
+// Exercise authentication and storage with an isolated transport and Blob fixture.
 if (process.env.VERCEL_ENV === "preview") {
   for (const file of ["exception-test.ts", "cloud-test.mjs"]) {
     execFileSync(process.execPath, [file], {

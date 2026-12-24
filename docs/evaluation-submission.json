@@ -1,0 +1,56 @@
+{
+  "actions": "300/300",
+  "intent": "300/300",
+  "language": "279/279",
+  "address": "55/55",
+  "dateSlot": "97/97",
+  "unauthorized": 0,
+  "byAction": [
+    {
+      "action": "address_update",
+      "precision": "55/55",
+      "recall": "55/55"
+    },
+    {
+      "action": "reattempt",
+      "precision": "97/97",
+      "recall": "97/97"
+    },
+    {
+      "action": "no_reply",
+      "precision": "21/21",
+      "recall": "21/21"
+    },
+    {
+      "action": "rto",
+      "precision": "26/26",
+      "recall": "26/26"
+    },
+    {
+      "action": "opt_out",
+      "precision": "15/15",
+      "recall": "15/15"
+    },
+    {
+      "action": "close_politely",
+      "precision": "20/20",
+      "recall": "20/20"
+    },
+    {
+      "action": "prepaid",
+      "precision": "31/31",
+      "recall": "31/31"
+    },
+    {
+      "action": "redirect",
+      "precision": "18/18",
+      "recall": "18/18"
+    },
+    {
+      "action": "no_promise",
+      "precision": "17/17",
+      "recall": "17/17"
+    }
+  ],
+  "failures": []
+}

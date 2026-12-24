@@ -183,6 +183,7 @@ export async function handler(
  (SELECT state FROM recovery_actions WHERE cid=c.id ORDER BY at DESC LIMIT 1) execution,
  json_extract(s.body,'$.modelMs') modelMs,coalesce(d.intent,json_extract(s.body,'$.intent')) detected,
  EXISTS(SELECT 1 FROM human_assignments WHERE cid=c.id AND owner!='Assistant') intervened,
+ (SELECT count(DISTINCT category) FROM recovery_metrics WHERE cid=c.id AND category IN ('Model','Messaging','Human','Voice')) costCategories,
  (SELECT sum(cost) FROM recovery_metrics WHERE cid=c.id) cost,
  (SELECT count(*) FROM messages WHERE cid=c.id AND actor!='Customer') sent
 ,d.intent,d.lang,d.flag,d.ms,d.engine,v.verdict,x.experiment,x.exposed,x.arm,
@@ -303,8 +304,12 @@ export async function handler(
           "SELECT * FROM shipment_timeline WHERE cid=? ORDER BY id DESC",
           id,
         ),
+        attempts: all(
+          "SELECT b.action,b.at,b.result FROM action_attempts b JOIN recovery_actions a ON b.action=a.id WHERE a.cid=? ORDER BY b.id",
+          id,
+        ),
         actions: all(
-          "SELECT kind,state,at FROM recovery_actions WHERE cid=?",
+          "SELECT id,kind,state,at,updated FROM recovery_actions WHERE cid=? ORDER BY at DESC",
           id,
         ),
       });
