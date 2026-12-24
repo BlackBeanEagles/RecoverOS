@@ -187,6 +187,7 @@ export async function handler(
  (SELECT count(*) FROM messages WHERE cid=c.id AND actor!='Customer') sent
 ,d.intent,d.lang,d.flag,d.ms,d.engine,v.verdict,x.experiment,x.exposed,x.arm,
  EXISTS(SELECT 1 FROM decisions WHERE cid=c.id AND flag='Disputed attempt') disputed,
+ (SELECT max(id) FROM messages WHERE cid=c.id AND actor='Customer') lastMessage,
  EXISTS(SELECT 1 FROM decisions WHERE cid=c.id AND intent IN ('reattempt','address_update','prepaid')) actionable,
  EXISTS(SELECT 1 FROM shipment_timeline WHERE cid=c.id AND event='Customer confirmed' AND evidence IN ('address','payment-mode','reattempt')) confirmed,
  EXISTS(SELECT 1 FROM recovery_actions a WHERE a.cid=c.id AND a.kind IN ('address','payment-mode','reattempt') AND (a.state='Verified' OR EXISTS(SELECT 1 FROM action_attempts b WHERE b.action=a.id AND b.result='Accepted'))) acknowledged,
@@ -221,7 +222,7 @@ export async function handler(
         ),
         job: one("SELECT * FROM background_jobs WHERE id='poll'"),
         costs: all(
-          "SELECT m.cid,m.category,m.cost FROM recovery_metrics m JOIN cases c ON c.id=m.cid WHERE c.tenant=?",
+          "SELECT m.id,m.at,m.cid,m.category,m.cost FROM recovery_metrics m JOIN cases c ON c.id=m.cid WHERE c.tenant=? ORDER BY m.id DESC",
           t,
         ),
       });

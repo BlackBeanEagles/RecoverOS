@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync, gunzipSync } from "node:zlib";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { db, reopen, seed, one } from "./db.ts";
+import { db, reopen, seed, one, env } from "./db.ts";
 import { handler } from "./server.ts";
 import { tick } from "./workflow.ts";
 
@@ -46,7 +46,7 @@ async function persist(bytes: Buffer, etag?: string) {
 let queue = Promise.resolve();
 async function serve(req: IncomingMessage, res: ServerResponse) {
   const path = new URL(req.url!, "https://localhost").pathname;
-  const cfg = process.env;
+  const cfg = env;
   if (!cfg.BLOB_READ_WRITE_TOKEN || !cfg.APP_SECRET || !cfg.OPS_PASSWORD)
     throw Error("Configure deployment");
   const remote =

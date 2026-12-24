@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { build } from "esbuild";
 import { copyFileSync, mkdirSync } from "node:fs";
 
@@ -28,3 +29,17 @@ await build({
     js: "import { createRequire } from 'node:module'; const require=createRequire(import.meta.url);process.env.RECOVER_CLOUD=String(1);",
   },
 });
+// Branch builds exercise the bundled authentication boundary and isolated fixtures.
+if (process.env.VERCEL_ENV === "preview") {
+  for (const file of ["exception-test.ts", "cloud-test.mjs"]) {
+    execFileSync(process.execPath, [file], {
+      stdio: "inherit",
+      env: {
+        PATH: process.env.PATH,
+        SystemRoot: process.env.SystemRoot,
+        TEMP: process.env.TEMP,
+        TMP: process.env.TMP,
+      },
+    });
+  }
+}

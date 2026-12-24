@@ -161,7 +161,8 @@ export function Workbench({ p, period, points }: any) {
   const [offset, jump] = useState(0);
   const matches = group(view);
   const start = offset < matches.length ? offset : 0;
-  const list = matches.slice(start, start + 8),
+  const size = 10;
+  const list = matches.slice(start, start + size),
     r = list.find((x) => x.id === focus) || list[0];
   const m = stats(f, now);
   const waits = f
@@ -358,12 +359,12 @@ export function Workbench({ p, period, points }: any) {
               {num(group(view).length)} · Select a row to inspect
             </small>
             <div className="pager4">
-              <button disabled={!start} onClick={() => jump(start - 8)}>
+              <button disabled={!start} onClick={() => jump(start - size)}>
                 Previous
               </button>
               <button
-                disabled={start + 8 >= matches.length}
-                onClick={() => jump(start + 8)}
+                disabled={start + size >= matches.length}
+                onClick={() => jump(start + size)}
               >
                 Next
               </button>
@@ -454,7 +455,14 @@ export function Workbench({ p, period, points }: any) {
                 <Btn onClick={() => nav(5, r)}>Evidence</Btn>
               </div>
               <QuickEvidence
-                key={[p.source, r.id, r.reply, r.stage, r.execution].join("/")}
+                key={[
+                  p.source,
+                  r.id,
+                  r.reply,
+                  r.stage,
+                  r.execution,
+                  r.lastMessage,
+                ].join("/")}
                 source={p.source}
                 r={r}
               />

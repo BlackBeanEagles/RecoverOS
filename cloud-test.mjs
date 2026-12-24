@@ -10,7 +10,9 @@ process.env.RECOVER_CLOUD = "1";
 process.env.APP_SECRET = randomUUID();
 process.env.OPS_PASSWORD = randomUUID();
 process.env.BLOB_READ_WRITE_TOKEN = "test";
-delete process.env.TMS_API_KEY;
+process.env.TMS_API_KEY = "must-never-be-used";
+delete process.env.PREVIEW_TMS_API_KEY;
+process.env.ENABLE_EVAL = "0";
 await build({
   entryPoints: ["cloud.ts"],
   outfile: "storage/cloud-test.mjs",
@@ -60,9 +62,18 @@ try {
     401,
   );
   assert.equal((await call("chat/history", { id: randomUUID() })).status, 404);
+  assert.equal(
+    (await fetch(base + "/api/eval/conversations", { method: "POST" })).status,
+    401,
+  );
   const res = await call("overview");
   assert.equal(res.status, 200);
   const r = await res.json();
+  assert.equal(r.poll, false);
+  assert.equal(
+    (await (await call("overview?source=live")).json()).cases.length,
+    0,
+  );
   if (r.cases.length) {
     const id = r.cases[0].id;
     assert.equal((await call("case?id=" + id, { op: "start" })).status, 200);

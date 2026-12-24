@@ -11,6 +11,19 @@ try {
   await p.goto(url);
   await p.locator(".ribbon").waitFor();
   assert.equal(await p.locator(".deadlines button").count(), 3);
+  const head = p.locator(".inspect h3");
+  const before = await head.innerText();
+  await p.locator(".pager4 button").last().click();
+  assert.notEqual(await head.innerText(), before);
+  await p.locator(".peek button").click();
+  await p.locator(".peek p").waitFor();
+  await p.locator(".pager4 button").first().click();
+  assert.equal(await head.innerText(), before);
+  assert.equal(await p.locator(".peek p").count(), 0);
+  assert.equal(await p.locator(".stepLink").count(), 7);
+  await p.locator(".stepLink").first().click();
+  await p.locator(".shipmentList").waitFor();
+  await p.locator("nav button").first().click();
   const first = p.locator(".compact tbody tr").first();
   await first.focus();
   await first.press("ArrowDown");
@@ -23,6 +36,11 @@ try {
   await second.press("Enter");
   await p.locator(".guidance").waitFor();
   assert.equal(await p.locator(".chat header h3").innerText(), selected);
+  await p.locator("nav button").first().click();
+  await p.locator(".inspect").getByText("Evidence", { exact: true }).click();
+  const sources = p.getByLabel("Ledger source");
+  await sources.selectOption({ index: 1 });
+  assert.ok(await p.locator(".entry").count());
   await p.locator("nav button").first().click();
   await p.locator(".global input").fill("no-such-result");
   await p

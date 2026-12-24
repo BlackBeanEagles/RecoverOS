@@ -70,13 +70,55 @@ start(dispute);
 await turn(dispute, "Agent ne call nahi kiya");
 assert.equal(get(dispute).owner, "Ops");
 assert.equal(assignment(dispute).exposed, null);
+const { write } = await import("./tms.ts");
+let submitted = 0;
+const mismatch = await write(
+  t,
+  event.awb,
+  "reattempt",
+  { date: day(1), slot: "morning" },
+  "readback",
+  () => {},
+  async (_t, _path, payload) => {
+    if (payload) {
+      submitted++;
+      return {};
+    }
+    return { next_attempt: { date: day(1), slot: "evening" } };
+  },
+);
+assert.equal(mismatch.state, "Conflict");
+assert.equal(submitted, 1);
+const { progression, rescued } = await import("./app/metrics.ts");
+const outcome: any = {
+  stage: "Delivered",
+  contact: 1,
+  reply: 2,
+  actionable: 1,
+  confirmed: 1,
+  acknowledged: 1,
+  accepted: 1,
+  verifiedAt: 4,
+  deliveredAt: 5,
+};
+assert.deepEqual(
+  progression([
+    outcome,
+    { ...outcome, confirmed: 0 },
+    { ...outcome, accepted: 0 },
+    { ...outcome, reply: 0 },
+  ]),
+  [4, 4, 3, 3, 2, 2, 1],
+);
+assert(!rescued({ ...outcome, deliveredAt: 3 }));
+assert(!rescued({ ...outcome, stage: "Monitoring" }));
 let attempts = 0;
 globalThis.fetch = async () =>
   ++attempts === 1
     ? new Response("", { status: 429, headers: { "Retry-After": "1" } })
     : Response.json({ ok: true });
 const before = Date.now();
-assert.equal((await api(t, "/test", {}, "stable")).ok,true);
+assert.equal((await api(t, "/test", {}, "stable")).ok, true);
 assert.ok(Date.now() - before >= 990);
 assert.equal(attempts, 2);
 console.log(

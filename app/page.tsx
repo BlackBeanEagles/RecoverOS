@@ -38,6 +38,7 @@ export type Case = {
   deliveredAt: number;
   proof: number;
   category: string;
+  lastMessage: number;
   actionable: number;
   confirmed: number;
   acknowledged: number;
@@ -520,6 +521,10 @@ export default function Home() {
     replies = f.filter((r) => r.reply).length,
     writes = f.filter((r) => r.execution === "Verified").length,
     verified = f.filter(rescued).length;
+  const expenseCases = new Map(f.map((r) => [r.id, r]));
+  const expenses = (data?.costs || []).filter((item: any) =>
+    expenseCases.has(item.cid),
+  );
   const risk = f.filter((r) => ["Overdue", "At risk"].includes(sla(r))),
     human = active.filter((r) => r.stage === "Human"),
     cost = f.reduce((a, r) => a + (r.cost || 0), 0),
@@ -1258,7 +1263,7 @@ export default function Home() {
               {tab === 3 && (
                 <div className="two">
                   <article>
-                    <h3>Recovery funnel</h3>
+                    <h3>Case outcomes</h3>
                     {pair("Events", n)}
                     {pair("Contacted", contact)}
                     {pair(
@@ -1344,19 +1349,12 @@ export default function Home() {
                     {["Model", "Messaging", "Voice", "Human"].map((k) =>
                       pair(
                         k,
-                        !data.costs.some(
-                          (a: any) =>
-                            a.category === k && f.some((r) => r.id === a.cid),
-                        )
+                        !expenses.some((a: any) => a.category === k)
                           ? "Unreported"
                           : "₹" +
                               num(
-                                data.costs
-                                  .filter(
-                                    (a: any) =>
-                                      a.category === k &&
-                                      f.some((r) => r.id === a.cid),
-                                  )
+                                expenses
+                                  .filter((a: any) => a.category === k)
                                   .reduce((t: number, a: any) => t + a.cost, 0),
                               ),
                       ),
@@ -1364,7 +1362,25 @@ export default function Home() {
                     <small>
                       Manual expense coverage{" "}
                       {f.filter((r) => r.cost !== null).length} of {n} cases.
+                      Unit costs require entries for every selected case.
                     </small>
+                    {expenses.length > 0 && (
+                      <details className="review">
+                        <summary>Expense entries ({expenses.length})</summary>
+                        {expenses.map((e: any) => (
+                          <p key={e.id}>
+                            <button
+                              className="stepLink"
+                              onClick={() => nav(1, expenseCases.get(e.cid))}
+                            >
+                              {expenseCases.get(e.cid)?.awb}
+                            </button>{" "}
+                            · {stamp(e.at)} · {e.category} · ₹
+                            {e.cost.toFixed(2)}
+                          </p>
+                        ))}
+                      </details>
+                    )}
                   </article>
                   <article>
                     <h3>Scenario · avoided returns</h3>

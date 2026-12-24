@@ -301,8 +301,10 @@ export function Lab({ f, now, source, data, act, src, busy, fmt }: any) {
             of assignment across all assignments aged seven days. Unresolved
             includes missing outcomes. Other measures cover all assignments.
             Exposure records the policy decision for each arm. Older studies may
-            include enrollment as exposure. Descriptive only, no significance
-            test.
+            include enrollment as exposure. Seven-day yield includes all mature
+            assignments, even unresolved ones. First post uses contacted cases
+            and time since failure. Expenses and response describe the full arm
+            to date. Small groups can fluctuate widely. No significance test.
           </small>
         </article>
       ))}

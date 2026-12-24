@@ -275,7 +275,13 @@ export function Dashboard(p: Props) {
               <Line
                 yAxisId="metric"
                 name={metrics[measure]}
-                unit={measure === "minutes" ? "m" : "%"}
+                unit={
+                  measure === "minutes"
+                    ? "m"
+                    : measure === "conflicts"
+                      ? ""
+                      : "%"
+                }
                 dataKey={measure}
                 strokeWidth={2.5}
                 stroke="#6037eb"
@@ -432,7 +438,11 @@ export function CaseReview({ detail, op, busy, src }: any) {
           <b>
             {v.verdict} · {v.category || "General"}
           </b>
-          <p>{detail.messages.find((m: any) => m.id === v.mid)?.text}</p>
+          <p>
+            {v.mid ? "Message #" + v.mid + " · " : ""}
+            {detail.messages.find((m: any) => m.id === v.mid)?.text ||
+              "Message unavailable"}
+          </p>
           <p>
             Actual · {v.actual || "Unavailable"}
             <br />
