@@ -38,7 +38,8 @@ import {
   ratio,
   day,
   duration,
-  rescued,
+  progression,
+  stages,
 } from "./metrics";
 import { Workbench } from "./triage";
 import { issues, targets } from "../quality";
@@ -58,6 +59,7 @@ const num = (n: number) => n.toLocaleString("en-IN");
 const percent = (n: number | null) => (n === null ? "—" : n + "%");
 const headings = ["All", "At risk", "Waiting", "Action required"];
 const metrics = {
+  conflicts: "TMS cases to verify",
   rate: "Verified recovery",
   reach: "Contact rate",
   response: "Response rate",
@@ -89,19 +91,7 @@ export function Dashboard(p: Props) {
   const period = points.length
     ? short(points[0].d) + " – " + short(points.at(-1)!.d)
     : "No dates";
-  const responded = f.filter((r) => r.contact && r.reply),
-    understood = responded.filter(
-      (r) => r.detected && r.detected !== "clarify",
-    ),
-    accepted = understood.filter((r) => r.accepted);
-  const funnel = [
-    m.n,
-    m.contact,
-    responded.length,
-    understood.length,
-    accepted.length,
-    accepted.filter(rescued).length,
-  ];
+  const funnel = progression(f);
   const recent = points
     .filter((x) => Date.parse(x.d) < Date.parse(day(now)))
     .slice(-3);
@@ -185,29 +175,14 @@ export function Dashboard(p: Props) {
           <p>
             Sequential stages · share of intake and loss from previous stage
           </p>
-          {[
-            "NDR received",
-            "Contacted",
-            "Responded",
-            "Intent identified",
-            "Recovery action verified",
-            "Delivery verified",
-          ].map((s, i) => (
-            <div
-              className="frow"
-              key={s}
-              title={
-                [
-                  "Failed attempts",
-                  "First web post",
-                  "Posted and replied",
-                  "Reply with a non-clarification intent",
-                  "TMS read-back matched a recovery action",
-                  "Later delivered status",
-                ][i]
-              }
-            >
-              <span>{s}</span>
+          {stages.map(([s, definition], i) => (
+            <div className="frow" key={s} title={definition}>
+              <button
+                className="stepLink"
+                onClick={() => drill("Funnel · " + s)}
+              >
+                {s}
+              </button>
               <b>{num(funnel[i])}</b>
               <div>
                 <i style={{ width: ratio(funnel[i], m.n) }} />
@@ -272,8 +247,18 @@ export function Dashboard(p: Props) {
               <YAxis
                 yAxisId="metric"
                 orientation="right"
-                unit={measure === "minutes" ? "m" : "%"}
-                domain={measure === "minutes" ? [0, "auto"] : [0, 100]}
+                unit={
+                  measure === "minutes"
+                    ? "m"
+                    : measure === "conflicts"
+                      ? ""
+                      : "%"
+                }
+                domain={
+                  measure === "minutes" || measure === "conflicts"
+                    ? [0, "auto"]
+                    : [0, 100]
+                }
                 tickLine={false}
                 axisLine={false}
                 fontSize={10}

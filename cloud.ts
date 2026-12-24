@@ -11,7 +11,14 @@ import { tick } from "./workflow.ts";
 
 // A single compressed private snapshot for a small challenge tenant.
 // The first eight bytes hold a bounded writer lease. Commit against its exact ETag.
-const name = "recoveros/v1.sqlite.gz";
+const preview = process.env.VERCEL_ENV === "preview";
+const name = preview
+  ? "recoveros/preview/" +
+    (process.env.VERCEL_DEPLOYMENT_ID ||
+      process.env.VERCEL_GIT_COMMIT_SHA ||
+      "local") +
+    ".sqlite.gz"
+  : "recoveros/v1.sqlite.gz";
 type Snapshot = { bytes: Buffer; etag?: string };
 async function read(): Promise<Snapshot> {
   const r = await get(name, { access: "private", useCache: false });

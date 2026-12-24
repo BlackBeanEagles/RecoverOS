@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { mkdirSync } from "node:fs";
 mkdirSync("storage", { recursive: true });
+process.env.VERCEL_ENV = "preview";
+process.env.VERCEL_DEPLOYMENT_ID = "isolated";
 process.env.RECOVER_CLOUD = "1";
 process.env.APP_SECRET = randomUUID();
 process.env.OPS_PASSWORD = randomUUID();
@@ -26,8 +28,8 @@ await build({
         b.onLoad({ filter: /.*/, namespace: "mock" }, () => ({
           contents: `
  let bytes=null,etag=0
- export async function get(){return bytes?{statusCode:200,headers:new Headers({'content-encoding':'br'}),blob:{etag:'W/'+etag},stream:new Response(bytes).body}:null}
- export async function put(name,b,o){if(bytes&&o.ifMatch!==String(etag))throw Error('Conflict');bytes=Buffer.from(b);return {etag:String(++etag)}}
+ export async function get(name){if(name!=="recoveros/preview/isolated.sqlite.gz")throw Error("Namespace");return bytes?{statusCode:200,headers:new Headers({'content-encoding':'br'}),blob:{etag:'W/'+etag},stream:new Response(bytes).body}:null}
+ export async function put(name,b,o){if(name!=="recoveros/preview/isolated.sqlite.gz")throw Error("Namespace");if(bytes&&o.ifMatch!==String(etag))throw Error('Conflict');bytes=Buffer.from(b);return {etag:String(++etag)}}
  `,
         }));
       },

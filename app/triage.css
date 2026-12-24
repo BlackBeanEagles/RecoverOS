@@ -523,3 +523,37 @@ article,
     grid-row: 3;
   }
 }
+.stepLink,
+.peek button,
+.pager4 button {
+  color: #4336aa;
+  font-weight: 600;
+  text-align: left;
+}
+.stepLink:hover,
+.peek button:hover {
+  text-decoration: underline;
+}
+.pager4 {
+  display: flex;
+  gap: 10px;
+  font-size: 11px;
+}
+.pager4 button:disabled {
+  color: #8690a0;
+  cursor: default;
+}
+.peek {
+  border-top: 1px solid #e6e9f1;
+  padding-top: 9px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.peek small {
+  display: block;
+  margin-top: 6px;
+}
+.peek p {
+  border-left: 2px solid #6457df;
+  padding-left: 8px;
+}

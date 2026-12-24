@@ -38,6 +38,9 @@ export type Case = {
   deliveredAt: number;
   proof: number;
   category: string;
+  actionable: number;
+  confirmed: number;
+  acknowledged: number;
   accepted: number;
   intervened: number;
   lang: string;
@@ -177,6 +180,7 @@ const pair = (a: string, b: any) => (
   </div>
 );
 export default function Home() {
+  const [actor, filterActor] = useState("");
   const [tab, T] = useState(0),
     [source, S] = useState("pilot"),
     [data, D] = useState<any>(),
@@ -980,36 +984,57 @@ export default function Home() {
                           Courier remark ·{" "}
                           {detail.remark || "Evidence unavailable"}
                         </p>
-                        {detail.timeline.map((l: any) => (
-                          <div
-                            key={l.id}
-                            className={
-                              "entry " +
-                              (l.actor === "TMS"
-                                ? "transport"
-                                : l.actor === "Customer"
-                                  ? "incoming"
-                                  : "")
-                            }
-                          >
-                            <small>
-                              #{l.id} · {stamp(l.at)} · {l.actor}
-                            </small>
-                            <h4>
-                              {l.event === "Uncertain"
-                                ? "Awaiting verification"
-                                : l.event}
-                            </h4>
-                            {l.evidence?.startsWith("Message #")
-                              ? detail.messages.find(
-                                  (m: any) => "Message #" + m.id === l.evidence,
-                                )?.text || l.evidence
-                              : l.evidence}
-                            <small>
-                              {l.previous} → {l.stage}
-                            </small>
-                          </div>
-                        ))}
+                        <select
+                          aria-label="Ledger source"
+                          value={actor}
+                          onChange={(e) => filterActor(e.target.value)}
+                        >
+                          <option value="">All sources</option>
+                          {Array.from(
+                            new Set<string>(
+                              detail.timeline.map((e: any) => e.actor),
+                            ),
+                          ).map((name) => (
+                            <option key={name}>{name}</option>
+                          ))}
+                        </select>
+                        {actor &&
+                          !detail.timeline.some(
+                            (e: any) => e.actor === actor,
+                          ) && <p>No events from {actor} for this shipment.</p>}
+                        {detail.timeline
+                          .filter((l: any) => !actor || l.actor === actor)
+                          .map((l: any) => (
+                            <div
+                              key={l.id}
+                              className={
+                                "entry " +
+                                (l.actor === "TMS"
+                                  ? "transport"
+                                  : l.actor === "Customer"
+                                    ? "incoming"
+                                    : "")
+                              }
+                            >
+                              <small>
+                                #{l.id} · {stamp(l.at)} · {l.actor}
+                              </small>
+                              <h4>
+                                {l.event === "Uncertain"
+                                  ? "Awaiting verification"
+                                  : l.event}
+                              </h4>
+                              {l.evidence?.startsWith("Message #")
+                                ? detail.messages.find(
+                                    (m: any) =>
+                                      "Message #" + m.id === l.evidence,
+                                  )?.text || l.evidence
+                                : l.evidence}
+                              <small>
+                                {l.previous} → {l.stage}
+                              </small>
+                            </div>
+                          ))}
                       </div>
                     ) : (
                       <>
@@ -1040,7 +1065,7 @@ export default function Home() {
                           {detail.messages.map((m: any) => (
                             <div key={m.id} className={"bubble " + m.actor}>
                               <small>
-                                {m.actor} · {stamp(m.at)}
+                                #{m.id} · {m.actor} · {stamp(m.at)}
                               </small>
                               {m.text}
                             </div>

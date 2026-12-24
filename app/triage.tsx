@@ -19,6 +19,9 @@ import {
   duration,
   factors,
   rescued,
+  progression,
+  stages,
+  depth,
 } from "./metrics";
 import { Button as Btn } from "./button";
 const num = (n: number) => n.toLocaleString("en-IN");
@@ -75,18 +78,11 @@ export function exportReport(rows: Case[], source: string, now: number) {
       '"' + (/^[\s]*[=+@-]/.test(s) ? "'" : "") + s.replaceAll('"', '""') + '"'
     );
   };
-  const cohort = rows.filter(
-    (r) => r.contact && r.reply && r.detected && r.detected !== "clarify",
-  );
+  const totals = progression(rows);
   const report = [
     ["RecoverOS", source, new Date(now).toISOString()],
     [
-      "NDRs",
-      "Posted",
-      "Replied",
-      "Intent in funnel",
-      "Verified in funnel",
-      "Delivered in funnel",
+      ...stages.map(([name]) => name),
       "SLA %",
       "Closed",
       "Recorded INR",
@@ -94,12 +90,7 @@ export function exportReport(rows: Case[], source: string, now: number) {
       "INR per rescue",
     ],
     [
-      m.n,
-      m.contact,
-      rows.filter((r) => r.reply && r.contact).length,
-      cohort.length,
-      cohort.filter((r) => r.accepted).length,
-      cohort.filter((r) => r.accepted && rescued(r)).length,
+      ...totals,
       m.sla,
       m.closed,
       m.coverage ? rows.reduce((s, r) => s + (r.cost || 0), 0) : "",
@@ -109,6 +100,7 @@ export function exportReport(rows: Case[], source: string, now: number) {
     [],
     [
       "AWB",
+      "Last funnel stage",
       "Brand",
       "Failure date IST",
       "Reason",
@@ -124,6 +116,7 @@ export function exportReport(rows: Case[], source: string, now: number) {
     ],
     ...rows.map((r) => [
       r.awb,
+      stages[depth(r)][0],
       r.brand,
       day(r.at),
       r.reason,
@@ -165,7 +158,10 @@ export function Workbench({ p, period, points }: any) {
     [focus, select] = useState("");
   const group = (s: string) => f.filter((r) => segments[s](r, now));
   const tabs = ["All", "Action required", "Replied", "Conflicts", "Unassigned"];
-  const list = group(view).slice(0, 8),
+  const [offset, jump] = useState(0);
+  const matches = group(view);
+  const start = offset < matches.length ? offset : 0;
+  const list = matches.slice(start, start + 8),
     r = list.find((x) => x.id === focus) || list[0];
   const m = stats(f, now);
   const waits = f
@@ -173,7 +169,11 @@ export function Workbench({ p, period, points }: any) {
     .map((r) => Math.max(0, r.contact - r.at))
     .sort((a, b) => a - b);
   const quant = (x: number) =>
-    waits.length ? wait(waits[Math.ceil(x * waits.length) - 1]) : "—";
+    waits.length && x === 0.5 && waits.length % 2 === 0
+      ? wait((waits[waits.length / 2 - 1] + waits[waits.length / 2]) / 2)
+      : waits.length
+        ? wait(waits[Math.ceil(x * waits.length) - 1])
+        : "—";
   const cards = [
     ["NDR cases", num(m.n), "All failure events", "All"],
     ["Contacted", num(m.contact), percent(m.reach) + " posted", "Contacted"],
@@ -260,6 +260,7 @@ export function Workbench({ p, period, points }: any) {
                 key={k}
                 className={view === k ? "chosen" : ""}
                 onClick={() => {
+                  jump(0);
                   set(k);
                   select("");
                 }}
@@ -353,10 +354,21 @@ export function Workbench({ p, period, points }: any) {
           )}
           <footer>
             <small>
-              Showing {list.length} of {num(group(view).length)} · Select a row
-              to inspect
+              {matches.length ? start + 1 : 0}–{start + list.length} of{" "}
+              {num(group(view).length)} · Select a row to inspect
             </small>
-            <small>↑ ↓ Navigate &nbsp; Enter Open</small>
+            <div className="pager4">
+              <button disabled={!start} onClick={() => jump(start - 8)}>
+                Previous
+              </button>
+              <button
+                disabled={start + 8 >= matches.length}
+                onClick={() => jump(start + 8)}
+              >
+                Next
+              </button>
+            </div>
+            <small>↑ ↓ Navigate · Enter Open</small>
           </footer>
         </article>
         <div className="rail">
@@ -394,7 +406,12 @@ export function Workbench({ p, period, points }: any) {
                 </small>
               </button>
             ))}
-            <button className="textLink" onClick={() => drill("At risk")}>
+            <button
+              className="textLink"
+              onClick={() =>
+                drill(group("At risk").length ? "At risk" : "Late contact")
+              }
+            >
               Review SLA queue <ArrowRight />
             </button>
           </article>
@@ -436,11 +453,74 @@ export function Workbench({ p, period, points }: any) {
                 </Btn>
                 <Btn onClick={() => nav(5, r)}>Evidence</Btn>
               </div>
+              <QuickEvidence
+                key={[p.source, r.id, r.reply, r.stage, r.execution].join("/")}
+                source={p.source}
+                r={r}
+              />
             </article>
           )}
         </div>
       </div>
     </>
+  );
+}
+function QuickEvidence({ source, r }: { source: string; r: Case }) {
+  const [open, toggle] = useState(false);
+  const [detail, load] = useState<any>();
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    load(undefined);
+    fetch("/api/case?" + new URLSearchParams({ source, id: r.id }), {
+      signal: controller.signal,
+      cache: "no-store",
+    })
+      .then(async (res) => {
+        if (!res.ok) throw Error();
+        const data = await res.json();
+        if (data.cid !== r.id) throw Error();
+        if (!controller.signal.aborted) load(data);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) load(null);
+      });
+    return () => controller.abort();
+  }, [open, source, r.id]);
+  const msg = detail?.messages.findLast((m: any) => m.actor === "Customer");
+  return (
+    <div className="peek">
+      <button aria-expanded={open} onClick={() => toggle(!open)}>
+        {open ? "Hide case notes" : "Inspect reply & consent"}
+      </button>
+      {open &&
+        (detail ? (
+          <>
+            <small>Customer {msg ? "#" + msg.id : ""}</small>
+            <p>{msg?.text || "No customer reply recorded"}</p>
+            <small>Courier · {detail.remark || "No remark recorded"}</small>
+            <small>
+              Interpretation · {detail.context?.intent || "Pending"} ·{" "}
+              {r.lang || r.language}
+            </small>
+            <small>
+              Missing · {detail.context?.missing?.join(", ") || "None flagged"}
+            </small>
+            <small>
+              Last confirmation ·{" "}
+              {detail.timeline.find(
+                (e: any) => e.event === "Customer confirmed",
+              )?.evidence || "None recorded"}
+            </small>
+          </>
+        ) : (
+          <small role="status">
+            {detail === null
+              ? "Could not load. Close and retry."
+              : "Loading evidence…"}
+          </small>
+        ))}
+    </div>
   );
 }
 export function Evidence({ r, detail }: any) {

@@ -1,5 +1,34 @@
 import type { Case } from "./page";
-export const rescued = (r: Case) => r.stage === "Delivered" && !!r.accepted;
+export const rescued = (r: Case) =>
+  r.stage === "Delivered" &&
+  !!r.accepted &&
+  !!r.verifiedAt &&
+  r.deliveredAt >= r.verifiedAt;
+export const stages = [
+  ["NDR received", "All failure events in this selection"],
+  ["Contacted", "First web post recorded"],
+  ["Responded", "Customer replied after contact"],
+  ["Recovery intent", "Delivery, address or prepaid intent recorded"],
+  ["Confirmed", "Explicit recovery confirmation in the ledger"],
+  [
+    "TMS accepted",
+    "Acknowledged write or successful read-back after response loss",
+  ],
+  ["Delivery verified", "Matched recovery write and subsequent delivery"],
+] as const;
+export function depth(r: Case) {
+  if (!r.contact) return 0;
+  if (!r.reply || r.reply < r.contact) return 1;
+  if (!r.actionable) return 2;
+  if (!r.confirmed) return 3;
+  if (!r.acknowledged) return 4;
+  return rescued(r) ? 6 : 5;
+}
+export function progression(rows: Case[]) {
+  const totals = stages.map(() => 0);
+  for (const row of rows) for (let i = depth(row); i >= 0; i--) totals[i]++;
+  return totals;
+}
 export const due = (r: Case, now: number) =>
   !r.contact && !r.closed && r.deadline <= now + 600000;
 export const action = (r: Case) =>
@@ -47,6 +76,12 @@ export function factors(r: Case, now: number): [string, number][] {
 export const score = (r: Case, now: number) =>
   factors(r, now).reduce((s, x) => s + x[1], 0);
 export const segments: Record<string, (c: Case, now: number) => boolean> = {
+  ...Object.fromEntries(
+    stages.map(([label], i) => [
+      "Funnel · " + label,
+      (r: Case) => depth(r) >= i,
+    ]),
+  ),
   All: () => true,
   Unassigned: (r) => r.owner === "Ops" && !r.closed,
   Disputed: (r) => !!r.disputed,
@@ -110,6 +145,7 @@ export function stats(rows: Case[], now: number) {
   return {
     n,
     closed: closed.length,
+    conflicts: rows.filter((r) => segments.Conflicts(r, now)).length,
     verified,
     coverage,
     contact,

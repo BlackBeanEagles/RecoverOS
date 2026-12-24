@@ -210,7 +210,10 @@ export function Lab({ f, now, source, data, act, src, busy, fmt }: any) {
                     "Opt-out",
                     "SLA",
                     "Response",
+                    "Avg first post",
                     "Avg resolve",
+                    "Expense coverage",
+                    "Recorded INR",
                     "Cost / rescue",
                     "Human cases",
                   ].map((k) => (
@@ -262,7 +265,26 @@ export function Lab({ f, now, source, data, act, src, busy, fmt }: any) {
                         ),
                         show(x.sla),
                         show(x.response),
+                        duration(
+                          mean(
+                            rows
+                              .filter((r: Case) => r.contact)
+                              .map(
+                                (r: Case) =>
+                                  Math.max(0, r.contact - r.at) / 60000,
+                              ),
+                          ),
+                        ),
                         duration(x.minutes),
+                        ratio(x.coverage, rows.length),
+                        x.coverage
+                          ? rows
+                              .reduce(
+                                (s: number, r: Case) => s + (r.cost || 0),
+                                0,
+                              )
+                              .toFixed(2)
+                          : "—",
                         x.per,
                         x.manual,
                       ].map((v, i) => (

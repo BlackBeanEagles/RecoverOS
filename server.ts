@@ -187,6 +187,9 @@ export async function handler(
  (SELECT count(*) FROM messages WHERE cid=c.id AND actor!='Customer') sent
 ,d.intent,d.lang,d.flag,d.ms,d.engine,v.verdict,x.experiment,x.exposed,x.arm,
  EXISTS(SELECT 1 FROM decisions WHERE cid=c.id AND flag='Disputed attempt') disputed,
+ EXISTS(SELECT 1 FROM decisions WHERE cid=c.id AND intent IN ('reattempt','address_update','prepaid')) actionable,
+ EXISTS(SELECT 1 FROM shipment_timeline WHERE cid=c.id AND event='Customer confirmed' AND evidence IN ('address','payment-mode','reattempt')) confirmed,
+ EXISTS(SELECT 1 FROM recovery_actions a WHERE a.cid=c.id AND a.kind IN ('address','payment-mode','reattempt') AND (a.state='Verified' OR EXISTS(SELECT 1 FROM action_attempts b WHERE b.action=a.id AND b.result='Accepted'))) acknowledged,
  EXISTS(SELECT 1 FROM recovery_actions WHERE cid=c.id AND state='Verified' AND kind IN ('address','payment-mode','reattempt')) accepted
  FROM cases c JOIN conversation_states s ON s.cid=c.id LEFT JOIN decisions d ON d.id=(SELECT max(id) FROM decisions WHERE cid=c.id)
  LEFT JOIN reviews v ON v.id=(SELECT max(id) FROM reviews WHERE cid=c.id)

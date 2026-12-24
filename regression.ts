@@ -14,6 +14,21 @@ const ask = (msg: string, ctx: Context = {}) =>
     async (p) => p !== "999999",
     now,
   );
+const example = await ask("Bhai, office mein tha. Parso shaam bhej dena.");
+assert.equal(example.a.fields?.date, day(2, now));
+assert.equal(example.a.fields?.slot, "evening");
+assert.equal((await ask("return")).a.proposal, "rto");
+for (const phrase of [
+  "Don't deliver tomorrow morning",
+  "not evening",
+  "kal mat bhejna",
+  "cancel but deliver in the morning",
+  "அனுப்ப வேண்டாம்",
+]) {
+  const withdrawn = await ask(phrase, example.a);
+  assert(!withdrawn.action && !withdrawn.a.ready, phrase);
+  assert(!(await ask("yes", withdrawn.a)).action, phrase);
+}
 const next = await ask("I don't want to cancel. Please deliver tomorrow.");
 assert.equal(next.a.fields?.date, day(1, now));
 const later = await ask("Kal nahi, parso bhejna.", next.a);
