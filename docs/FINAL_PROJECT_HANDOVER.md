@@ -1,4 +1,27 @@
-# RecoverOS · assessment before implementation
+# RecoverOS · operator workspace handover
+
+## Current branch and architecture
+
+The starting point was clean GitHub main 0a95be0. The release commit published reports and a pilot profile. The main implementation is in 028fcbf and db7856a. The feature/desk-v4 branch adds 9d16afd and 8c0fcb1. No merge or production promotion is part of this handover.
+
+The static Next.js client uses the same server routes locally and on Vercel. The Node handler controls authentication and tenant selection. Workflow decisions and confirmations lead to idempotent TMS operations, a read-back and separate delivery monitoring. SQLite stores the conversation, message and immutable shipment history. A conditional private Blob snapshot persists the small cloud workspace.
+
+| Area | Preserved | Changed on this branch |
+| --- | --- | --- |
+| Command center and queue | KPI ribbon, three SLA buckets, detailed filters, saved views, shortcuts | Ten-row paging, median correction, historical late contact drill, reply and consent inspection |
+| Agent and customer chat | Four languages, rules and MiniLM, PIN check, reminders, STOP, takeover | Contradictory timing and withdrawn instructions invalidate confirmation. Bare return requests require confirmation |
+| Evidence and AI quality | Case timeline, review targets, isolated replay, risk and address views | Ledger source filter and message IDs, on-demand evidence tied to the selected case |
+| Analytics and economics | Daily trend, cost scenario, incomplete-cost guard | Seven linked stages shared with CSV, verification backlog trend, itemized costs linked to cases |
+| Experiment lab | Assignment, exposure and mature seven-day cohorts | First contact delay, expense coverage and spend by arm |
+| Administration | Policies, simulator, copilot, settings, integration health and eval hooks | Deployment-specific Blob path, preview-specific transport keys and disabled preview polling |
+
+## Operating the branch
+
+Open the [preview](https://recoveros-git-feature-desk-v4-blackbeaneagles-projects.vercel.app/api/unlock) with project access. A fresh preview requires separate OPS_PASSWORD and APP_SECRET plus private Blob access. It starts empty without a pilot import. Use PREVIEW_TMS_API_KEY for a separate sandbox and PREVIEW_WEBHOOK_SECRET for its optional hook. The normal project TMS key is ignored in preview. Use manual sync. Never copy a production snapshot for a demo.
+
+In a populated workspace, choose a cohort, open a priority row and inspect reply and consent. Evidence opens the decision ledger. Filter by source before comparing the customer instruction to the transport read-back. A conflicting slot belongs in verification. Do not request a second write until reconciled. Check the late-contact bucket separately from active breaches. A web post measures attempted contact. It provides no proof the customer read the message.
+
+## Historical assessment before the previous implementation
 Baseline 3dc5280 on main, verified against origin/main. Production operator overview returned 2,000 sandbox cases. These are separate from the 2,000 local pilot rows.
 
 ## A. What RecoverOS does
