@@ -40,7 +40,10 @@ import {
   duration,
   rescued,
 } from "./metrics";
+import { Workbench } from "./triage";
+import { issues, targets } from "../quality";
 type Props = {
+  economics: () => void;
   showChange: (reason: string, date: string) => void;
   f: Case[];
   now: number;
@@ -63,8 +66,7 @@ const metrics = {
 };
 export function Dashboard(p: Props) {
   const { f, now, drill, nav, fmt, source } = p;
-  const [view, set] = useState("All"),
-    [measure, choose] = useState<keyof typeof metrics>("rate");
+  const [measure, choose] = useState<keyof typeof metrics>("rate");
   const group = (s: string) => f.filter((r) => segments[s](r, now));
   const m = stats(f, now),
     alerts = group("At risk").sort((a, b) => a.deadline - b.deadline);
@@ -116,6 +118,12 @@ export function Dashboard(p: Props) {
           .sort((a, b) => b.gain - a.gain)
       : [];
   const findings = [
+    { label: "Disputed attempts", key: "Disputed", Icon: ShieldAlert },
+    {
+      label: "High priority without an operator",
+      key: "Unassigned high",
+      Icon: Timer,
+    },
     { label: "Replies still open", key: "Replied", Icon: MessagesSquare },
     { label: "Address issues", key: "Address", Icon: MapPin },
     { label: "TMS checks needed", key: "Conflicts", Icon: ShieldAlert },
@@ -126,155 +134,10 @@ export function Dashboard(p: Props) {
   ]
     .map((x) => ({ ...x, count: group(x.key).length }))
     .sort((a, b) => Number(!!b.count) - Number(!!a.count));
-  const late = group("Late contact").sort((a, b) => b.contact - a.contact);
-  const showLate = !alerts.length && late.length > 0;
-  const cards = [
-    {
-      label: "NDR shipments",
-      value: num(new Set(f.map((r) => r.awb)).size),
-      sub: num(m.n) + " failure events",
-      Icon: Box,
-      key: "All",
-      title: "Distinct AWBs in the selected failure cohort",
-    },
-    {
-      label: "Verified recoveries",
-      value: num(m.verified),
-      sub: "Verified action cases · " + num(f.filter((r) => r.accepted).length),
-      Icon: Truck,
-      key: "Recovered",
-      title:
-        "Delivered cases after a verified address, payment or reattempt action",
-    },
-    {
-      label: "Recovery rate",
-      value: percent(m.rate),
-      sub:
-        num(m.closed) +
-        " resolved" +
-        (m.minutes == null ? "" : " · " + duration(m.minutes) + " avg"),
-      Icon: Target,
-      key: "Resolved",
-      title:
-        "Verified deliveries divided by NDR cases. Resolution is intake to closure.",
-    },
-    {
-      label: "Cost per verified recovery",
-      value: m.per,
-      sub: m.coverage + " of " + num(m.n) + " cases costed",
-      Icon: IndianRupee,
-      key: "",
-      title:
-        "Logged expenses divided by recoveries. Requires costs on every case and a verified delivery.",
-    },
-  ];
   return (
     <div className="command">
-      <div className="kpis">
-        {cards.map(({ label, value, sub, Icon, key, title }) => (
-          <button
-            key={label}
-            title={title + " · " + period + " · " + source}
-            onClick={() => (key ? drill(key) : nav(7))}
-          >
-            <span>
-              <Icon />
-            </span>
-            <div>
-              {label}
-              <strong>{value}</strong>
-              <small>{sub}</small>
-            </div>
-          </button>
-        ))}
-      </div>
-      <div className="deskgrid">
-        <article className="attentionBox">
-          <h3>
-            <Clock />
-            SLA attention
-          </h3>
-          <p>First contact within 30 minutes</p>
-          <div className="counts">
-            {(showLate
-              ? ["Late contact", "Due soon"]
-              : ["Overdue", "Due soon"]
-            ).map((s) => (
-              <button key={s} onClick={() => drill(s)}>
-                <b>{num(group(s).length)}</b> {s}
-              </button>
-            ))}
-          </div>
-          {alerts.slice(0, 4).map((r) => (
-            <button
-              className="focusCase"
-              key={r.id}
-              onClick={() => nav(1, r)}
-              title={"First contact pending · " + action(r)}
-            >
-              <div>
-                <b>{r.awb}</b>
-                <small>
-                  {r.owner} · {action(r)}
-                </small>
-              </div>
-              <span className={now >= r.deadline ? "late" : "soon"}>
-                {duration(Math.ceil(Math.abs(now - r.deadline) / 60000))}{" "}
-                {now >= r.deadline ? "late" : "left"}
-              </span>
-            </button>
-          ))}
-          {showLate &&
-            late.slice(0, 4).map((r) => (
-              <button
-                key={r.id}
-                className="focusCase"
-                onClick={() => nav(1, r)}
-                title={
-                  "First contact " + p.stamp(r.contact) + " IST · " + action(r)
-                }
-              >
-                <div>
-                  <b>{r.awb}</b>
-                  <small>
-                    {p.stamp(r.contact)} · {r.owner}
-                  </small>
-                </div>
-                <span className="late">
-                  {duration(Math.ceil((r.contact - r.deadline) / 60000))} late
-                </span>
-              </button>
-            ))}
-          {!alerts.length && !showLate && (
-            <p>No outstanding first contacts due in the next ten minutes.</p>
-          )}
-          <button
-            className="textLink"
-            onClick={() => drill(showLate ? "Late contact" : "At risk")}
-          >
-            Review SLA queue <ArrowRight />
-          </button>
-        </article>
-        <article className="priorityBox">
-          <header>
-            <h3>Priority recovery queue</h3>
-            <button className="textLink" onClick={() => drill(view)}>
-              View all <ArrowRight />
-            </button>
-          </header>
-          <div className="switches">
-            {headings.map((k) => (
-              <button
-                key={k}
-                className={view === k ? "chosen" : ""}
-                onClick={() => set(k)}
-              >
-                {k} ({num(group(k).length)})
-              </button>
-            ))}
-          </div>
-          <Table {...p} list={group(view).slice(0, 5)} />
-        </article>
+      <Workbench p={p} period={period} points={points} />
+      <div className="brief">
         <article className="insightBox">
           <h3>
             <Sparkles />
@@ -294,7 +157,7 @@ export function Dashboard(p: Props) {
             </button>
           )}
           {findings
-            .slice(0, changes.length ? 2 : 3)
+            .slice(0, changes.length ? 3 : 4)
             .map(({ key, label, count, Icon }) => (
               <button key={key} disabled={!count} onClick={() => drill(key)}>
                 <Icon />
@@ -330,7 +193,20 @@ export function Dashboard(p: Props) {
             "Recovery action verified",
             "Delivery verified",
           ].map((s, i) => (
-            <div className="frow" key={s}>
+            <div
+              className="frow"
+              key={s}
+              title={
+                [
+                  "Failed attempts",
+                  "First web post",
+                  "Posted and replied",
+                  "Reply with a non-clarification intent",
+                  "TMS read-back matched a recovery action",
+                  "Later delivered status",
+                ][i]
+              }
+            >
               <span>{s}</span>
               <b>{num(funnel[i])}</b>
               <div>
@@ -498,7 +374,13 @@ export function Table({
                   {sla(r)}
                 </span>
               </td>
-              <td>{r.owner === "Assistant" ? "AI" : r.owner}</td>
+              <td>
+                {r.owner === "Assistant"
+                  ? "AI"
+                  : r.owner === "Ops"
+                    ? "Unassigned"
+                    : r.owner}
+              </td>
               <td>
                 <button className="nextAction">{action(r)}</button>
               </td>
@@ -531,21 +413,88 @@ export function RiskDetails({ r, now }: { r: Case; now: number }) {
     </div>
   );
 }
-export function CaseReview({ detail, op, busy }: any) {
+export function CaseReview({ detail, op, busy, src }: any) {
+  const [results, set] = useState<Record<string, string>>({});
+  const latest = detail.messages
+    .filter((m: any) => m.actor === "Customer")
+    .at(-1);
+  async function replay(v: any) {
+    let outcome = "Replay unavailable";
+    try {
+      const res = await fetch("/api/replay" + src, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: detail.cid, review: v.id }),
+      });
+      if (res.ok) {
+        const x = await res.json();
+        outcome =
+          (x.match ? "Matched" : "Mismatch") +
+          " · " +
+          x.actual +
+          " vs " +
+          x.expected;
+      }
+    } catch {}
+    set((old) => ({ ...old, [v.id]: outcome }));
+  }
   return (
     <details className="review">
       <summary>Quality review ({detail.reviews.length})</summary>
+      <p>Latest customer message · {latest?.text || "No reply"}</p>
       {detail.reviews.map((v: any) => (
-        <p key={v.id}>
-          <b>{v.verdict}</b> · Expected {v.expected} · {v.reason}
-        </p>
+        <div key={v.id}>
+          <b>
+            {v.verdict} · {v.category || "General"}
+          </b>
+          <p>{detail.messages.find((m: any) => m.id === v.mid)?.text}</p>
+          <p>
+            Actual · {v.actual || "Unavailable"}
+            <br />
+            Expected · {v.expected}
+            <br />
+            {v.reason}
+          </p>
+          {v.target && (
+            <>
+              <Btn onClick={() => replay(v)}>Replay intent</Btn>
+              <p>{results[v.id]}</p>
+            </>
+          )}
+        </div>
       ))}
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          op("review", Object.fromEntries(new FormData(e.currentTarget)));
+          const form = Object.fromEntries(new FormData(e.currentTarget));
+          op("review", {
+            ...form,
+            category: form.category || undefined,
+            target: form.target || undefined,
+            mid: latest?.id ?? null,
+          });
         }}
       >
+        <select name="category" aria-label="Error category">
+          <option value="">Category for incorrect reviews</option>
+          {issues.map((k) => (
+            <option key={k}>{k}</option>
+          ))}
+        </select>
+        {latest && (
+          <>
+            <select name="target" aria-label="Regression target">
+              <option value="">Optional expected intent</option>
+              {targets.map((k) => (
+                <option key={k}>{k}</option>
+              ))}
+            </select>
+            <small>
+              Replay checks one message with fresh context. No writes or
+              serviceability lookup.
+            </small>
+          </>
+        )}
         <select name="verdict">
           {["Correct", "Incorrect", "Ambiguous"].map((s) => (
             <option key={s}>{s}</option>

@@ -1,0 +1,525 @@
+body {
+  background: #f3f5f9;
+  color: #15203a;
+  font-variant-numeric: tabular-nums;
+}
+aside {
+  background: #10192d;
+}
+nav button.active {
+  background: #31457b;
+}
+nav button:hover {
+  background: #223152;
+}
+.logo span:first-child {
+  background: #5267db;
+}
+.logo span:nth-child(2) {
+  color: #a7b7ff;
+}
+.top {
+  height: 58px;
+}
+h1 {
+  font-size: 24px;
+}
+section {
+  gap: 14px;
+  padding: 18px 22px 32px;
+}
+.command article,
+article,
+.rules form,
+.monitor {
+  border: 1px solid #dce2eb;
+  border-radius: 10px;
+  box-shadow: 0 2px 4px #14255004;
+}
+.kpis.ribbon {
+  background: #192c56;
+  display: grid;
+  grid-template-columns: 1.32fr 1.15fr repeat(5, 1fr);
+  gap: 0;
+  padding: 20px 0;
+  border-radius: 11px;
+  color: white;
+}
+.ribbon.kpis > button,
+.ribbon .spark {
+  display: flex;
+  justify-content: center;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 15px;
+  color: white;
+  background: transparent;
+  border: none;
+  border-left: 1px solid #ffffff26;
+  border-radius: 0;
+  box-shadow: none;
+  align-items: flex-start;
+  min-width: 0;
+}
+.ribbon.kpis > button:first-child {
+  border: none;
+  padding-left: 20px;
+}
+.ribbon.kpis > button:hover {
+  background: #ffffff0c;
+}
+.ribbon.kpis > button span,
+.spark span {
+  background: none;
+  display: block;
+  color: #c5d4f1;
+  font-weight: 560;
+  padding: 0;
+  font-size: 11px;
+  line-height: 1.25;
+}
+.ribbon.kpis strong {
+  color: white;
+  font-size: 25px;
+  font-weight: 640;
+  margin: 0;
+}
+.ribbon.kpis .lead strong {
+  font-size: 37px;
+  line-height: 1.04;
+}
+.ribbon.kpis small {
+  color: #c4d1eb;
+  font-size: 10px;
+}
+.ribbon .spark {
+  border: none;
+}
+.spark > div {
+  display: flex;
+  width: 100%;
+  align-items: end;
+  gap: 4px;
+  height: 37px;
+}
+.ribbon.kpis .spark button {
+  padding: 0;
+  min-width: 0;
+  flex: 1;
+  background: #90a9e7;
+  border: none;
+  border-radius: 2px;
+  transition: background 0.15s;
+}
+.ribbon.kpis .spark button:hover,
+.ribbon.kpis .spark button:last-child {
+  background: #f6bb69;
+}
+.workbench {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(275px, 26%);
+  gap: 14px;
+}
+.workbench > * {
+  min-width: 0;
+}
+.command .intake {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.intake header {
+  padding: 17px 17px 0;
+}
+.intake .switches {
+  padding: 0 16px;
+  margin: 13px 0;
+}
+.switches button {
+  background: #f3f5fa;
+  color: #42506b;
+}
+.switches button.chosen {
+  background: #273960;
+}
+.compact th,
+.compact td {
+  padding: 10px 9px;
+  font-size: 11.5px;
+  letter-spacing: -0.01em;
+}
+.compact th {
+  font-size: 10.5px;
+  font-weight: 580;
+}
+.compact td:first-child,
+.compact th:first-child {
+  padding-left: 17px;
+}
+.compact td:last-child {
+  padding-right: 15px;
+}
+.compact td button {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 11px;
+  color: #4339b3;
+}
+.compact td button svg {
+  width: 13px;
+  height: 13px;
+}
+.compact small {
+  font-size: 10.5px;
+  margin-top: 2px;
+}
+.compact [aria-selected="true"] {
+  background: #f0f3ff;
+  box-shadow: inset 3px 0 #5160d2;
+}
+.compact td b {
+  color: #182440;
+  font-weight: 630;
+}
+.compact .reasonTag {
+  background: transparent;
+  color: #49546b;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.compact .reasonTag:before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #8c99ac;
+}
+.compact :is(.Late, .Overdue):before {
+  background: #e55846;
+}
+.compact .Atrisk:before {
+  background: #d88a2a;
+}
+.compact .Ontime:before {
+  background: #17a778;
+}
+.intake footer {
+  margin-top: auto;
+  padding: 12px 17px;
+}
+.rail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.rail .clockbox,
+.rail .inspect {
+  padding: 16px;
+}
+.command .clockbox h3 svg {
+  color: #bf6b21;
+}
+.deadlines {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 14px 0 8px;
+  gap: 5px;
+}
+.deadlines button {
+  border-radius: 6px;
+  background: #fff1ee;
+  color: #a32b22;
+  text-align: left;
+  padding: 8px;
+  font-size: 10px;
+  font-weight: 550;
+}
+.deadlines button:nth-child(2) {
+  color: #99500e;
+  background: #fff5df;
+}
+.deadlines button:nth-child(3) {
+  color: #34477c;
+  background: #edf1fc;
+}
+.deadlines button:hover {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.deadlines b {
+  display: block;
+  font-size: 18px;
+  letter-spacing: -0.04em;
+}
+.breach {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  width: 100%;
+  border-top: 1px solid #e6e9f0;
+  margin: 9px 0;
+  padding: 10px 0 0;
+  font-size: 12px;
+  text-align: left;
+}
+.breach:hover b {
+  color: #5541c1;
+}
+.breach span {
+  font-size: 11px;
+  color: #af382d;
+}
+.breach small {
+  grid-column: 1/-1;
+  margin-top: 3px;
+}
+.clockbox .textLink {
+  margin-top: 13px;
+}
+.command .inspect {
+  background: #fafbff;
+  border-color: #cfd8ee;
+  flex: 1;
+}
+.inspect header {
+  margin-bottom: 4px;
+}
+.command .inspect p,
+.guidance p {
+  font-size: 12px;
+  color: #253453;
+  margin: 12px 0;
+}
+.contextFacts {
+  border-block: 1px solid #dfe5f4;
+  padding: 6px 0;
+  margin-bottom: 9px;
+}
+.contextFacts small {
+  display: flex;
+  justify-content: space-between;
+  padding-block: 2px;
+}
+.contextFacts b {
+  color: #263552;
+  font-weight: 600;
+}
+.basis {
+  display: block;
+  margin-bottom: 6px;
+}
+.inspect .row {
+  margin-top: 12px;
+}
+.inspect button.inline-flex {
+  height: 33px;
+  font-size: 12px;
+}
+.brief .insightBox {
+  background: #fff;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 9px;
+  padding: 13px;
+  flex-wrap: wrap;
+}
+.brief .insightBox h3 {
+  font-size: 14px;
+  width: 95px;
+}
+.brief .insightBox > p,
+.brief .suggest small {
+  display: none;
+}
+.brief .insightBox button {
+  margin: 0;
+  padding: 8px 10px;
+  flex: 1;
+  min-width: 137px;
+  background: #f6f8fc;
+  border: 0;
+  border-radius: 6px;
+  font-size: 11px;
+}
+.brief .insightBox button.suggest {
+  background: #ebeefa;
+  color: #3736a5;
+  align-items: center;
+  min-width: 115px;
+  flex: 0 1 125px;
+}
+.brief .insightBox button:disabled {
+  color: #656d80;
+}
+.guidance {
+  font-size: 12px;
+  background: #f2f5fd;
+  padding: 12px;
+  border-radius: 7px;
+  margin: 12px 0;
+}
+.guidance small {
+  display: block;
+  margin-top: 5px;
+}
+.ledger .entry {
+  position: relative;
+  border-left: 1px solid #c5cde2;
+  padding: 0 0 20px 18px;
+}
+.entry:before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: -5px;
+  width: 9px;
+  height: 9px;
+  background: #7181ae;
+  border-radius: 50%;
+}
+.entry.transport:before {
+  background: #148663;
+}
+.entry.incoming:before {
+  background: #6144ce;
+}
+.ledger {
+  padding-left: 8px;
+}
+.ledger > p {
+  margin-bottom: 16px;
+}
+.review select,
+.review input {
+  width: 100%;
+}
+@media (max-width: 1300px) {
+  .ribbon.kpis > button {
+    padding: 0 10px;
+  }
+  .ribbon .spark {
+    display: none;
+  }
+  .kpis.ribbon {
+    grid-template-columns: 1.3fr repeat(5, 1fr);
+  }
+  .compact td,
+  .compact th {
+    padding-inline: 7px;
+    font-size: 11px;
+  }
+  .compact :is(td, th):nth-child(3) {
+    display: none;
+  }
+}
+@media (max-width: 1160px) {
+  .compact :is(td, th):nth-child(5) {
+    display: none;
+  }
+}
+@media (max-width: 940px) {
+  .workbench {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rail {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ribbon.kpis {
+    grid-template-columns: repeat(3, 1fr);
+    row-gap: 16px;
+  }
+  .ribbon.kpis > button {
+    padding-left: 16px;
+  }
+  .ribbon.kpis .lead strong {
+    font-size: 27px;
+  }
+  .compact :is(td, th):nth-child(5) {
+    display: table-cell;
+  }
+}
+@media (max-width: 800px) {
+  .top {
+    height: auto;
+  }
+  section {
+    padding: 14px;
+  }
+  .heading > .row {
+    flex-wrap: wrap;
+  }
+  .heading small {
+    font-size: 11px;
+  }
+  .heading h1 {
+    font-size: 22px;
+  }
+}
+@media (max-width: 640px) {
+  .rail {
+    display: flex;
+  }
+  .workbench {
+    gap: 12px;
+  }
+  .rail {
+    grid-row: 1;
+  }
+  .rail .inspect {
+    display: none;
+  }
+  .kpis.ribbon {
+    padding: 14px 0;
+    row-gap: 14px;
+  }
+  .ribbon.kpis > button,
+  .ribbon.kpis > button:first-child {
+    padding: 0 9px;
+    justify-content: flex-start;
+  }
+  .ribbon.kpis strong,
+  .ribbon.kpis .lead strong {
+    font-size: 21px;
+  }
+  .ribbon.kpis > button span,
+  .ribbon.kpis small {
+    font-size: 10px;
+  }
+  .compact :is(td, th):is(:nth-child(5), :nth-child(6), :nth-child(7)) {
+    display: none;
+  }
+  .compact td:first-child,
+  .compact th:first-child {
+    padding-left: 9px;
+  }
+  .intake .switches,
+  .intake header {
+    padding-inline: 10px;
+  }
+  .intake footer small + small {
+    display: none;
+  }
+  .brief .insightBox h3 {
+    width: 100%;
+  }
+  .brief .insightBox button.suggest {
+    flex: 1;
+  }
+  .heading .row {
+    gap: 6px;
+  }
+  .heading button.inline-flex {
+    padding: 0 8px;
+    font-size: 11px;
+  }
+  .workspace .chat {
+    grid-row: 1;
+  }
+  .workspace .queue {
+    grid-row: 3;
+  }
+}

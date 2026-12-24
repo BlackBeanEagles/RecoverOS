@@ -50,8 +50,11 @@ try {
   await p.locator(".review summary").click();
   await p.fill("[name=expected]", "Acknowledge opt-out");
   await p.fill("[name=reason]", "Customer requested STOP");
+  await p.locator("select[name=target]").selectOption("opt_out");
   await click("Record review");
   await p.getByText(/Quality review \(1\)/).waitFor();
+  await click("Replay intent");
+  await p.getByText(/Matched · opt_out/).waitFor();
   await nav("AI quality");
   await p.locator(".monitor").filter({ hasText: "DLVSAMPLE100105" }).click();
   await p.locator(".ledger").waitFor();

@@ -30,7 +30,14 @@ import { Dashboard, Table, CaseReview, RiskDetails } from "./operations";
 import { Policies, Lab, Views, Monitor } from "./research";
 import { score, segments, rescued, duration } from "./metrics";
 import { Bell, Radar, ClipboardCheck, Table2 } from "lucide-react";
+import { Evidence, exportReport } from "./triage";
 export type Case = {
+  reminded: number;
+  assigned: number;
+  verifiedAt: number;
+  deliveredAt: number;
+  proof: number;
+  category: string;
   accepted: number;
   intervened: number;
   lang: string;
@@ -252,23 +259,36 @@ export default function Home() {
   const priority = (c: Case) => score(c, now);
   const val = (c: Case, k: string) =>
     String(
-      k === "attention"
-        ? ["Overdue", "At risk"].includes(sla(c)) || c.stage === "Human"
-          ? "Needs attention"
-          : "Other"
-        : k === "date"
-          ? date(c.at)
-          : k === "priority"
-            ? priority(c) >= 70
-              ? "High"
-              : "Normal"
-            : k === "sla"
-              ? sla(c)
-              : k === "resolution"
-                ? c.closed
-                  ? Math.round((c.closed - c.at) / 3600000) + " h"
-                  : "Open"
-                : c[k as keyof Case],
+      k === "execution"
+        ? c.execution || "No write"
+        : k === "owner" && c.owner === "Ops"
+          ? "Unassigned"
+          : k === "proof"
+            ? c.proof
+              ? "Remark available"
+              : "No remark"
+            : k === "language"
+              ? c.lang || c.language
+              : k === "category"
+                ? c.category || "Uncategorized"
+                : k === "attention"
+                  ? ["Overdue", "At risk"].includes(sla(c)) ||
+                    c.stage === "Human"
+                    ? "Needs attention"
+                    : "Other"
+                  : k === "date"
+                    ? date(c.at)
+                    : k === "priority"
+                      ? priority(c) >= 70
+                        ? "High"
+                        : "Normal"
+                      : k === "sla"
+                        ? sla(c)
+                        : k === "resolution"
+                          ? c.closed
+                            ? Math.round((c.closed - c.at) / 3600000) + " h"
+                            : "Open"
+                          : c[k as keyof Case],
     );
   const f = rows
     .filter(
@@ -361,6 +381,11 @@ export default function Home() {
     window.scrollTo(0, 0);
   }
   const props = {
+    economics: () => {
+      T(7);
+      P(0);
+      I("");
+    },
     f,
     now,
     source,
@@ -746,18 +771,24 @@ export default function Home() {
         <section>
           <header className="heading">
             <div>
-              <h1>
-                {tab === 0 ? "Delivery recovery command center" : names[tab]}
-              </h1>
+              <h1>{tab === 0 ? "Command center" : names[tab]}</h1>
               <small>
                 {source === "pilot"
                   ? "Pilot data · Simulated actions"
                   : "Sandbox · Actions update the test tenant"}{" "}
-                · IST
+                · IST {data?.source === source && " · Refreshed " + stamp(now)}
               </small>
             </div>
             {(tab < 10 || tab > 12) && (
               <div className="row">
+                {(tab === 0 || tab === 7 || tab === 16) && (
+                  <Btn
+                    disabled={!n}
+                    onClick={() => exportReport(f, source, now)}
+                  >
+                    Export CSV
+                  </Btn>
+                )}
                 <label className="datecontrol">
                   <CalendarDays />
                   {filter("date")}
@@ -816,6 +847,12 @@ export default function Home() {
                 "stage",
                 "attention",
                 "priority",
+                "owner",
+                "execution",
+                "status",
+                "proof",
+                "mode",
+                "category",
                 "sla",
               ].map(filter)}
               <Btn onClick={reset}>Reset</Btn>
@@ -940,14 +977,29 @@ export default function Home() {
                           </b>
                         )}
                         <p>
-                          Courier remark · {detail.remark || "Not recorded"}
+                          Courier remark ·{" "}
+                          {detail.remark || "Evidence unavailable"}
                         </p>
                         {detail.timeline.map((l: any) => (
-                          <div key={l.id}>
+                          <div
+                            key={l.id}
+                            className={
+                              "entry " +
+                              (l.actor === "TMS"
+                                ? "transport"
+                                : l.actor === "Customer"
+                                  ? "incoming"
+                                  : "")
+                            }
+                          >
                             <small>
                               #{l.id} · {stamp(l.at)} · {l.actor}
                             </small>
-                            <h4>{l.event}</h4>
+                            <h4>
+                              {l.event === "Uncertain"
+                                ? "Awaiting verification"
+                                : l.event}
+                            </h4>
                             {l.evidence?.startsWith("Message #")
                               ? detail.messages.find(
                                   (m: any) => "Message #" + m.id === l.evidence,
@@ -1044,6 +1096,7 @@ export default function Home() {
                   </article>
                   <article className="info">
                     <h3>Shipment details</h3>
+                    {detail?.cid === cid && <Evidence r={c} detail={detail} />}
                     {pair("Failure", fmt(c.reason))}
                     {pair("Attempt", c.attempt)}
                     {pair("Payment", c.mode)}
@@ -1094,7 +1147,10 @@ export default function Home() {
                         {c.reply ? " · replied" : ""} · {c.stage}
                       </small>
                     </div>
-                    {pair("Owner", c.owner)}
+                    {pair(
+                      "Owner",
+                      c.owner === "Ops" ? "Unassigned · desk" : c.owner,
+                    )}
                     {detail?.assignment &&
                       pair(detail.assignment.name, detail.assignment.arm)}
                     {!c.closed && (
@@ -1138,7 +1194,7 @@ export default function Home() {
                     )}
                     <RiskDetails r={c} now={now} />
                     {detail && (
-                      <CaseReview key={cid} {...{ detail, op, busy }} />
+                      <CaseReview key={cid} {...{ detail, op, busy, src }} />
                     )}
                     <form
                       onSubmit={(e) => {
@@ -1237,7 +1293,7 @@ export default function Home() {
               {tab === 7 && (
                 <div className="two">
                   <article>
-                    <h3>Recovery cost</h3>
+                    <h3>Recorded operating costs</h3>
                     <h1>{per}</h1>
                     <small>Per verified rescue · target below ₹10</small>
                     {pair(
@@ -1250,11 +1306,15 @@ export default function Home() {
                     )}
                     {pair(
                       "Per contact",
-                      recorded && contact ? "₹" + num(cost / contact) : "—",
+                      n === f.filter((r) => r.cost != null).length && contact
+                        ? "₹" + num(cost / contact)
+                        : "—",
                     )}
                     {pair(
                       "Per two-way chat",
-                      recorded && replies ? "₹" + num(cost / replies) : "—",
+                      n === f.filter((r) => r.cost != null).length && replies
+                        ? "₹" + num(cost / replies)
+                        : "—",
                     )}
                     {["Model", "Messaging", "Voice", "Human"].map((k) =>
                       pair(
@@ -1282,7 +1342,7 @@ export default function Home() {
                     </small>
                   </article>
                   <article>
-                    <h3>Estimated avoided returns</h3>
+                    <h3>Scenario · avoided returns</h3>
                     <p>
                       Choose an incremental share of verified rescues. Freight
                       defaults to ₹175 per return unless configured by brand.
@@ -1443,6 +1503,23 @@ export default function Home() {
                         : "Manual",
                     )}
                     {pair("Last saved sync", stamp(checkpoint))}
+                    {pair(
+                      "Runtime",
+                      data.environment +
+                        " · " +
+                        (data.revision || "local build"),
+                    )}
+                    {pair("Rate limited · retained calls", health.limited ?? 0)}
+                    {pair("5xx or transport errors", health.failed ?? 0)}
+                    {pair(
+                      "Checkpoint",
+                      !checkpoint
+                        ? "Unavailable"
+                        : synced
+                          ? "Current"
+                          : "Check worker",
+                    )}
+
                     {pair("Inference", data.model || "Rules only")}
                     <p>
                       Checks the newest records first. Unchanged scans save a

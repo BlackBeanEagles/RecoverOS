@@ -48,6 +48,14 @@ export const score = (r: Case, now: number) =>
   factors(r, now).reduce((s, x) => s + x[1], 0);
 export const segments: Record<string, (c: Case, now: number) => boolean> = {
   All: () => true,
+  Unassigned: (r) => r.owner === "Ops" && !r.closed,
+  Disputed: (r) => !!r.disputed,
+  Responded: (r) => !!r.reply,
+  "On time": (r) => !!r.contact && r.contact <= r.deadline,
+  "SLA cohort": (r, n) => !!r.contact || r.deadline <= n,
+  "Missing proof": (r) => !r.proof,
+  "Unassigned high": (r, n) =>
+    r.owner === "Ops" && !r.closed && score(r, n) >= 70,
   "At risk": due,
   "Late contact": (r) => !!r.contact && r.contact > r.deadline,
   Overdue: (r, n) => due(r, n) && r.deadline <= n,

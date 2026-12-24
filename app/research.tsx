@@ -1,7 +1,7 @@
 "use client";
 import { useState, useEffect } from "react";
 import { Button as Btn } from "./button";
-import { mean, stats, duration, segments, score } from "./metrics";
+import { mean, stats, duration, segments, score, ratio } from "./metrics";
 import { RiskDetails } from "./operations";
 import type { Case } from "./page";
 export function Policies({ data, act, busy }: any) {
@@ -203,7 +203,11 @@ export function Lab({ f, now, source, data, act, src, busy, fmt }: any) {
                     "Group",
                     "Assigned",
                     "Exposed",
-                    "Recovery",
+                    "7d elapsed",
+                    "Verified ≤7d",
+                    "Unresolved at 7d",
+                    "Yield at 7d",
+                    "Opt-out",
                     "SLA",
                     "Response",
                     "Avg resolve",
@@ -219,17 +223,43 @@ export function Lab({ f, now, source, data, act, src, busy, fmt }: any) {
                   const rows = f.filter(
                     (r: Case) => r.arm === arm && r.experiment === e.id,
                   );
-                  const x = stats(
-                    rows.filter((r: Case) => r.exposed),
-                    now,
+                  const windowMs = 7 * 86400000;
+                  const mature = rows.filter(
+                    (r: Case) => r.assigned && r.assigned + windowMs <= now,
                   );
+                  const delivered = mature.filter(
+                    (r: Case) =>
+                      r.verifiedAt &&
+                      r.deliveredAt &&
+                      r.verifiedAt >= r.assigned &&
+                      r.deliveredAt >= r.verifiedAt &&
+                      r.deliveredAt <= r.assigned + windowMs,
+                  );
+                  const missing = mature.filter(
+                    (r: Case) =>
+                      !(
+                        (r.deliveredAt &&
+                          r.deliveredAt <= r.assigned + windowMs) ||
+                        (r.stage === "Returned" &&
+                          r.closed <= r.assigned + windowMs)
+                      ),
+                  );
+                  const x = stats(rows, now);
                   return (
                     <tr key={arm}>
                       {[
                         arm,
                         rows.length,
-                        x.n,
-                        show(x.rate),
+                        rows.filter((r: Case) => r.exposed).length,
+                        mature.length,
+                        delivered.length,
+                        missing.length,
+                        ratio(delivered.length, mature.length),
+                        ratio(
+                          rows.filter((r: Case) => r.stage === "Opted out")
+                            .length,
+                          rows.length,
+                        ),
                         show(x.sla),
                         show(x.response),
                         duration(x.minutes),
@@ -245,8 +275,12 @@ export function Lab({ f, now, source, data, act, src, busy, fmt }: any) {
             </table>
           </div>
           <small>
-            Descriptive results for exposed cases in the selected cohort. No
-            significance test. A dash means insufficient evidence.
+            Primary yield counts observed verified deliveries within seven days
+            of assignment across all assignments aged seven days. Unresolved
+            includes missing outcomes. Other measures cover all assignments.
+            Exposure records the policy decision for each arm. Older studies may
+            include enrollment as exposure. Descriptive only, no significance
+            test.
           </small>
         </article>
       ))}
@@ -270,6 +304,11 @@ export function Monitor({ f, now, nav, fmt, quality }: any) {
         Incorrect: (r) => r.verdict === "Incorrect",
         "TMS conflicts": (r) => r.execution === "Conflict",
         Disputes: (r) => r.disputed,
+        ...Object.fromEntries(
+          [...new Set<string>(list.map((r) => r.category).filter(Boolean))].map(
+            (k) => [k, (r: Case) => r.category === k],
+          ),
+        ),
       }
     : {
         "High risk": (r) => score(r, now) >= 70,
@@ -328,7 +367,7 @@ export function Monitor({ f, now, nav, fmt, quality }: any) {
                   {r.ms != null ? r.ms + " ms decision" : ""} ·{" "}
                   {r.execution || "No write"}
                 </p>
-                {r.flag || r.verdict || "Open record"}{" "}
+                {r.category || r.flag || r.verdict || "Open record"}{" "}
                 {r.verdict && r.flag ? " · " + r.verdict : ""}
               </>
             ) : (
