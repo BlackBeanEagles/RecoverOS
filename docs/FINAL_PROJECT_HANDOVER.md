@@ -1,3 +1,31 @@
+# RecoverOS submission · operator and evaluator guide
+
+Branch submission starts at feature/desk-v4 (71fc70f). See DESK_V4_REVIEW.md for the audit. Production remains independent. The protected [candidate](https://recoveros-git-submission-blackbeaneagles-projects.vercel.app/api/unlock) uses its own private Blob connection, sandbox and operator credentials. A deployment has its own snapshot. Redeploying starts a new workspace. Use the TMS sandbox selector and Sync next page. Pilot rows are local only on this candidate. The preview has manual sync and no scheduled worker.
+
+The React console and web chat call server.ts. workflow.ts validates consent and policy, tms.ts reads back changes, and cloud.ts serializes private snapshots. Preview Basic authentication at /api/unlock issues a host-only, secure, HTTP-only session for 30 minutes. Use the shared ops account via a private credential channel. Keep storage/ and exports private. No migration is required.
+
+## Independent checks
+
+1. Use a fresh sandbox tenant. From Node 24 run `node submission-smoke.mjs https://recoveros-eta.vercel.app` for the public production routes. This mutates one new disposable shipment. Production is the older baseline. For an authorized protected deployment use its URL with QA_ORIGIN set to that exact origin and PREVIEW_ACCESS supplied through the project's approved automation mechanism.
+2. POST /api/eval/conversations with JSON {"awb":"<shipment>","tms_api_key":"<sandbox key>"}. Expect {"conversation_id":"<id>","messages":[{"text":"..."}]}. POST /api/eval/conversations/{id}/messages with {"text":"<eligible YYYY-MM-DD> evening"}. Expect {"messages":[{"text":"..."}]}. Check the TMS before confirming. No change should be present.
+3. Send Yes twice. Read /v1/shipments/{awb} using the tenant's bearer key and count REATTEMPT_SCHEDULED events. Expect exactly one. If Verification persists, inspect the action history before reconciliation. Never promise delivery. Send STOP, confirm opted_out and expect an empty messages array on a later hello.
+4. For the protected browser test, /submission-check accepts a private local JSON file with origin, password, disposable set to true, a fresh sandbox awb, tms_api_key matching the preview tenant and an eligible date. Never reuse a completed test shipment. Never attach the file to a report.
+
+## 18-minute walkthrough
+
+| Minutes | Demonstration |
+|---|---|
+| 0–2 | Explain the 40-person manual desk, 35% reach and ₹150–200 return cost. State the pilot targets and missing dispatch denominator. |
+| 2–4 | Open Command center, compare overdue, due soon and late posts. Inspect risk factors, owner and first-contact time. |
+| 4–7 | Choose a fresh sandbox NDR, open the customer link, request an eligible evening in Hinglish and check the proposal before confirming. |
+| 7–10 | Confirm twice, show the ledger and TMS timeline, and distinguish monitoring from delivery. Show a rejected PIN using a separate address case. |
+| 10–12 | Take over a disposable chat, verify AI silence, resume and demonstrate STOP. |
+| 12–14 | Role-play a wrong slot. Pause further writes, compare message, consent, action and read-back. Escalate conflicting evidence, record the error and request fresh consent before correction. |
+| 14–16 | Show AI review, isolated replay and seven-day cohorts. Unresolved cases remain in the denominator. |
+| 16–18 | Show itemized expenses and hypothetical savings. In week one monitor late contact, wrong slots, duplicates, suppression, opt-outs and mature delivery by language and brand. Stop automation on duplicate bookings or suppression failures. |
+
+---
+
 # RecoverOS · operator workspace handover
 
 ## Current branch and architecture

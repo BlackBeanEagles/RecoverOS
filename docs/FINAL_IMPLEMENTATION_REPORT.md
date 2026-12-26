@@ -1,3 +1,37 @@
+# Submission verification · evidence matrix
+
+The protected submission branch descends from 71fc70f. Production 0a95be0 was rechecked separately. PASS describes the named test scope only. A fixture cannot prove live delivery or business impact.
+
+| Competition requirement | Status | Evidence and limits |
+|---|---|---|
+| M1 Discovery and scope | PASS | docs/discovery.md covers people, current process, targets, risks and rollout in a short note. |
+| M2 Ingest and pagination | PARTIAL | workflow.ts sync and webhook, tms.ts page and lookup. Duplicate ingestion passes exception-test.ts. Preview lacks unattended webhook and polling checks. |
+| M2 Retries, throttling, idempotency | PASS | tests.ts and exception-test.ts include Retry-After, concurrent confirmation, failed response and matched read-back. Limiter is per snapshot. |
+| M3 Multilingual agent and fields | PASS | evaluation-submission.json records 300/300 actions and intent proxies, 279/279 locale checks, 55/55 addresses and 97/97 dates and slots. MiniLM semantic tests passed. No hidden-data prediction. |
+| M3 Web chat, reminders and refusal | PASS | browser-test.mjs exercises web messages, takeover and STOP. tests.ts and workflow replay cover reminders, returns, abuse and escalation with fixtures. |
+| M4 Write-back and ledger | PASS | workflow-submission.json has 224 verified fixture writes with zero duplicates, 15 stops and 21 handoffs. Lost acknowledgements and immutable timeline tested. Production disposable shipment had one booking and persisted STOP. |
+| M4 Uncertain writes | PASS | exception-test.ts injects failed POST and failed GET, then checks GET before resubmission, stable key, stale-click rejection and mismatched slot. Operator recovery uses the existing case API. |
+| M5 Operations | PASS | Local Chrome visited 16 destinations. operations-test.mjs and desk-test.mjs cover saved filters, SLA drills, takeover, evidence and export. Contact means a web post. |
+| M6 Safety | PARTIAL | STOP and suppression verified in sandbox. Policy, origin, disabled eval, private chat, tenant and masking checks passed locally. Redaction is heuristic. Operators share identity. |
+| Engineering and storage | PARTIAL | TypeScript, Next build, private bundle and cloud-test.mjs passed, including expired lease, conditional conflict, tampered session and 2,000 pilot cases. No multi-region durability or failover guarantee. |
+| Evaluation endpoints on public baseline | PASS | submission-smoke.mjs against recoveros-eta.vercel.app verified exact keys, no early write, duplicate confirmation, TMS opt-out and later silence. |
+| Candidate deployment | PARTIAL | 12d989e passed both response schemas and persisted Verification when no booking was visible. A failed hosted write prompted the reconciliation fix. See final run evidence for the successor. Vercel SSO blocks anonymous automation. |
+| G1 Sample harness | PASS | See JSON artifacts above. Frozen Monday and simulated serviceability. |
+| G1 Economics | PARTIAL | All four expense categories per case required before reporting unit costs. No audited spend, dispatch denominator or incremental savings. |
+| G2 Brand configuration | PASS | policy-test.ts and operations-test.mjs cover brand controls and persistence locally. |
+| Bonus PIN and native scripts | PARTIAL | Script changes and PIN rejection covered locally. Live PIN coverage was not repeated on this candidate. |
+| Bonus outbound voice | NOT AVAILABLE | No calling provider, production WhatsApp connector, GPS or recordings. |
+| Public repository | PARTIAL | GitHub confirmed public and creation on 22 December 2026 UTC. Unlock time unavailable for comparison. |
+| Unauthenticated preview evaluation | FAIL | Project protection redirects unauthenticated clients. Obtain approved evaluator access or authorize a production release separately. |
+
+## Changes and constraints
+
+agent.ts handles additional opt-outs and uncertain dates. app/page.tsx, triage.tsx, metrics.ts and research.tsx expose verification filters, workload, action history, expense coverage and Wilson intervals. server.ts supplies category counts and attempts. cloud.ts issues signed preview sessions. package-vercel.mjs includes the verification page only on submission previews. Existing eval routes remain unchanged.
+
+The project uses private preview Blob storage and an isolated test tenant. The cloud fixture uses a mocked store. Local browser screenshots show a simulated pilot. Only a later delivery event following a verified action earns recovery credit. Per-case milestones can span more than one instruction. The preview starts empty after redeployment. Keep credentials out of Git and never submit the private verification file.
+
+---
+
 # RecoverOS · branch verification report
 
 ## Scope and baseline

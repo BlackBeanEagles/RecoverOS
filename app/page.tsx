@@ -1187,13 +1187,15 @@ export default function Home() {
                           ? "Complete"
                           : c.stage === "Human"
                             ? "Review chat"
-                            : c.stage === "Monitoring"
-                              ? "Check delivery"
-                              : ctx.ready
-                                ? "Confirm " + ctx.proposal
-                                : c.contact
-                                  ? "Await reply"
-                                  : "Contact customer",
+                            : c.stage === "Verification"
+                              ? "Reconcile with TMS"
+                              : c.stage === "Monitoring"
+                                ? "Check delivery"
+                                : ctx.ready
+                                  ? "Confirm " + ctx.proposal
+                                  : c.contact
+                                    ? "Await reply"
+                                    : "Contact customer",
                       )}
                       {pair("Missing", ctx.missing?.join(", ") || "—")}
                       {pair(
@@ -1215,45 +1217,60 @@ export default function Home() {
                     )}
                     {detail?.assignment &&
                       pair(detail.assignment.name, detail.assignment.arm)}
-                    {!c.closed && (
-                      <div className="row">
+                    {c.stage === "Verification" && !c.closed && (
+                      <div>
+                        <p>
+                          Read the shipment first. If the write is missing,
+                          retry only a valid instruction with the original key.
+                        </p>
                         <Btn
-                          variant="default"
-                          disabled={busy}
-                          onClick={() => {
-                            U("reply");
-                            op(
-                              c.owner === "Assistant" || c.owner === "Ops"
-                                ? "take"
-                                : "resume",
-                            );
-                          }}
+                          disabled={busy || c.execution !== "Uncertain"}
+                          onClick={() => op("reconcile")}
                         >
-                          {c.owner === "Operator" ? "Resume AI" : "Take over"}
+                          Reconcile & retry safely
                         </Btn>
-                        {c.owner !== "Assistant" && (
-                          <>
-                            <Btn
-                              disabled={busy || !ctx.ready}
-                              onClick={() => op("approve")}
-                            >
-                              Approve & ask
-                            </Btn>
-                            <Btn disabled={busy} onClick={() => op("reject")}>
-                              Reject
-                            </Btn>
-                          </>
-                        )}
-                        <Btn disabled={busy} onClick={() => op("close")}>
-                          Close
-                        </Btn>
-                        {source === "live" && (
-                          <Btn disabled={busy} onClick={() => op("refresh")}>
-                            Check TMS
-                          </Btn>
-                        )}
                       </div>
                     )}
+                    {!c.closed &&
+                      !["Executing", "Verification"].includes(c.stage) && (
+                        <div className="row">
+                          <Btn
+                            variant="default"
+                            disabled={busy}
+                            onClick={() => {
+                              U("reply");
+                              op(
+                                c.owner === "Assistant" || c.owner === "Ops"
+                                  ? "take"
+                                  : "resume",
+                              );
+                            }}
+                          >
+                            {c.owner === "Operator" ? "Resume AI" : "Take over"}
+                          </Btn>
+                          {c.owner !== "Assistant" && (
+                            <>
+                              <Btn
+                                disabled={busy || !ctx.ready}
+                                onClick={() => op("approve")}
+                              >
+                                Approve & ask
+                              </Btn>
+                              <Btn disabled={busy} onClick={() => op("reject")}>
+                                Reject
+                              </Btn>
+                            </>
+                          )}
+                          <Btn disabled={busy} onClick={() => op("close")}>
+                            Close
+                          </Btn>
+                          {source === "live" && (
+                            <Btn disabled={busy} onClick={() => op("refresh")}>
+                              Check TMS
+                            </Btn>
+                          )}
+                        </div>
+                      )}
                     <RiskDetails r={c} now={now} />
                     {detail && (
                       <CaseReview key={cid} {...{ detail, op, busy, src }} />

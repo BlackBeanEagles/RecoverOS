@@ -222,6 +222,21 @@ export async function execute(
         note,
         api,
         !!retry && !first,
+        () =>
+          k === "opt-out" ||
+          (!muted(get(id)) &&
+            !get(id).closed &&
+            (k !== "reattempt" || eligible(p.date)) &&
+            permitted(get(id), k, state(id).lang) &&
+            !one(
+              "SELECT 1 FROM messages WHERE cid=? AND actor='Customer' AND at>?",
+              id,
+              one("SELECT at FROM recovery_actions WHERE id=?", aid).at,
+            ) &&
+            one(
+              "SELECT count(*) n FROM action_attempts WHERE action=? AND result='Submitted'",
+              aid,
+            ).n < 6),
       );
   } catch {
     result = { state: "Uncertain" };
@@ -427,6 +442,21 @@ export async function turn(id: string, input: string) {
 }
 export async function operator(id: string, op: string, text: string) {
   const c = get(id);
+  if (
+    op === "reconcile" &&
+    c.stage === "Verification" &&
+    !muted(c) &&
+    !c.closed
+  ) {
+    const a = one(
+      "SELECT * FROM recovery_actions WHERE cid=? ORDER BY at DESC LIMIT 1",
+      id,
+    );
+    if (!a || a.state !== "Uncertain") throw Error("No uncertain action");
+    log(id, "Operator reconciliation", a.kind, undefined, "Operator");
+    await execute(id, a.kind, JSON.parse(a.payload), a.id);
+    return;
+  }
   if (muted(c) || c.closed || ["Verification", "Executing"].includes(c.stage))
     throw Error("Unavailable");
   run(

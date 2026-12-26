@@ -11,13 +11,14 @@ try {
   await p.goto(url);
   await p.locator(".ribbon").waitFor();
   assert.equal(await p.locator(".deadlines button").count(), 3);
+  assert.equal(await p.locator(".clockbox .pager4 button").count(), 2);
   const head = p.locator(".inspect h3");
   const before = await head.innerText();
-  await p.locator(".pager4 button").last().click();
+  await p.locator(".intake .pager4 button").last().click();
   assert.notEqual(await head.innerText(), before);
   await p.locator(".peek button").click();
   await p.locator(".peek p").waitFor();
-  await p.locator(".pager4 button").first().click();
+  await p.locator(".intake .pager4 button").first().click();
   assert.equal(await head.innerText(), before);
   assert.equal(await p.locator(".peek p").count(), 0);
   assert.equal(await p.locator(".stepLink").count(), 7);

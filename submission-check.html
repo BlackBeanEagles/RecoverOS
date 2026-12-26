@@ -49,7 +49,7 @@
     <h1>Verify the sandbox workflow</h1>
     <p>
       Use a fresh disposable test shipment only. This will book one evening
-      reattempt, repeat confirmation and opt the shipment out. It also imports
+      reattempt, repeat confirmation, reconcile an uncertain write and opt the shipment out. It also imports
       the next sandbox page into the private desk. Check the resulting shipment
       separately in the TMS.
     </p>
@@ -157,7 +157,12 @@
         line("Both evaluation contracts passed · no premature write");
         await send("Yes");
         await send("Yes");
-        const c = await row();
+        let c = await row();
+        if (c.stage==="Verification" && c.execution==="Uncertain") {
+          line("Write uncertain · requesting operator reconciliation");
+          await request("case?source=live&id="+encodeURIComponent(c.id),{op:"reconcile"});
+          c=await row();
+        }
         ensure(
           c.confirmed && c.accepted && c.stage === "Monitoring",
           "Recovery action unverified",
