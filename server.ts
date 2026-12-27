@@ -165,7 +165,7 @@ export async function handler(
       return reply({}, 401);
     }
     if (path === "/api/unlock") {
-      res.writeHead(302, { Location: "/" });
+      res.writeHead(302, { Location: env.RECOVER_CLOUD ? "/?ops=1" : "/" });
       res.end();
       return;
     }

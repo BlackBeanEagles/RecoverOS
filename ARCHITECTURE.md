@@ -1,21 +1,71 @@
-# Architecture
-Browser → Next.js static export → same-origin Node 24 TypeScript server → SQLite WAL → Dellivery sandbox.
-A single process owns keyed locks and a periodic job runner. Persist conversations independently of the UI. A deterministic state machine accepts structured suggestions and enforces consent, date, PIN and suppression checks. Chat delivery means a message posted in the web channel. Pilot replay is isolated from external writes. Sandbox confirmation requires matching shipment evidence. Delivery requires a subsequent delivered status. Preserve tenant separation and mask external model inputs. Deploy one replica on durable disk behind TLS.
+# RecoverOS system architecture
 
-## System
+[Interactive demo](https://recoveros-eta.vercel.app/) · [Quick start](README.md) · [Deployment](DEPLOYMENT.md)
+
+The same React desk supports a public demonstration and a private operating team. The Node service chooses the data boundary before opening SQLite. Only the sandbox path may submit a carrier instruction. The evaluator can exercise that path independently of the visual demo.
+
+## Runtime and trust boundaries
+
 ```mermaid
-flowchart LR
- T[Dellivery sandbox] -->|Webhook| W[Authenticated intake]
- S[Vercel schedule] -->|Poll and reconcile| W
- W --> B[Node handler]
- C[Capability chat] <--> B
- O[Authenticated operator desk] <--> B
- B <--> DB[SQLite snapshot in private Blob]
- B --> R[Language rules and MiniLM]
- R --> P[Policy and consent checks]
- P -->|Stable action key| T
- T -->|Read-back and status| B
+flowchart TB
+    Browser["Browser · static Next.js export"] -->|Public root| Demo["POST /api/judge"]
+    Demo <-->|Encrypted state per tab| Local["Temporary SQLite · synthetic pilot"]
+    Browser -->|Operator authentication| API["Node 24 handler"]
+    Customer["Customer chat link"] -->|Conversation capability| API
+    Evaluator["Competition evaluator"] -->|Sandbox key then conversation ID| API
+    Scheduler["Scheduled tick"] -->|Bearer token| API
+    Carrier["Dellivery sandbox"] -->|Webhook| API
+    API <-->|Lease and ETag| Store["Private Blob · compressed SQLite"]
+    API --> Flow["Workflow and brand policy"]
+    Demo --> Flow
+    Flow <--> Agent["Language rules and MiniLM"]
+    Flow --> Scope{"Shipment tenant"}
+    Scope -->|Pilot| Sim["Record simulated action"]
+    Scope -->|Sandbox with consent| Client["TMS client"]
+    Client <-->|Stable key and shipment read-back| Carrier
 ```
+
+| Entry point | State and authority |
+|---|---|
+| Public dashboard | The browser sends a bounded JSON request to [judge.ts](judge.ts). Only overview, case, brand, experiment, replay and interpretation are allowed. Requests always use the pilot tenant. |
+| Evaluation API | The first call looks up an open NDR using the supplied key. Later messages use a random conversation identifier. Keep the identifier private. |
+| Operator desk | HTTP Basic protects the configured operating tenant and pilot. Preview storage and keys are separate from production. |
+| Local installation | A long-running Node process owns a SQLite file and a timer. Static assets come from the Next.js export. |
+| Vercel deployment | The Node function restores a private snapshot for each operational request. A scheduler wakes the worker. No always-on application process is required. |
+
+### Public session lifecycle
+
+[deskFetch.ts](app/deskFetch.ts) serializes calls within the tab. The first overview creates fictional NDR events and starts 12 chats. Each request opens a temporary database with the live tenant disabled. The guest handler invokes the existing application routes with a fixed pilot scope, closes SQLite, compresses the file and encrypts it with AES-256-GCM using a separate derived key and fresh nonce. The browser keeps the opaque state in session storage. Invalid or oversized input is rejected. Temporary files are removed after the request.
+
+Reset removes local state. A copied state token can replay a previous demo, so demo events are unsuitable for audit evidence. The demo does not schedule reminders, contact a carrier or update the private Blob. The availability workflow tests this path without credentials or sandbox bookings.
+
+## Confirming a reattempt
+
+```mermaid
+sequenceDiagram
+    participant C as Customer
+    participant W as Workflow
+    participant D as Case ledger
+    participant T as Sandbox TMS
+    C->>W: Request date and slot
+    W->>D: Save validated proposal
+    W-->>C: Ask for confirmation
+    C->>W: Confirm
+    W->>D: Record consent and stable action key
+    W->>T: Submit reattempt
+    W->>T: Read current shipment
+    alt Date and slot match
+        W->>D: Verified action, monitor delivery
+        W-->>C: Confirm recorded schedule
+    else Read unavailable or ambiguous
+        W->>D: Mark for verification
+        Note over W,T: Read before retry and reuse the original key
+    else Conflicting evidence
+        W->>D: Hold for operator review
+    end
+```
+
+The hosted SQLite changes become durable on snapshot commit. A TMS write and a Blob commit are separate operations. A lost response or interrupted commit requires reconciliation. Only a subsequent delivery event can qualify as a verified recovery.
 
 ## Case data flow
 ```mermaid
@@ -89,7 +139,7 @@ A tenant is indexed by a key digest. AES-256-GCM encrypts the key using a proces
 - recovery_actions → action_attempts. Each action has a stable digest over event, operation and canonical application payload. Confirmed edits create a distinct payload. Maintenance jobs process bounded retries. integration_health stores method, response code and timing per tenant. background_jobs stores page cursors and check deadlines. brand_configs stores automatic outreach and return cost assumptions.
 
 - brand_rules stores tone, permitted languages, actions and reminders. Each case can have one exposure. Experiments are scoped by tenant, with randomized assignment within brand and reason pairs. Assignment and first policy application are distinct timestamps. Paused and ended studies fall back to standard policy. Reviews append operator labels. Decisions store latency, language, interpretation source and review flags. Courier evidence can be missing on older imports.
-- The desk reports cases by failed attempt date in IST. Only the shipments tile deduplicates AWBs. The funnel requires every prior stage. The headline recovery measure requires delivery after a verified recovery action. SLA includes cases contacted or already due. The command center averages elapsed time from ingestion to closure. Performance also reports the median from failure. Per-rescue cost requires an entry on every case. An entry alone cannot establish complete category capture.
+- The desk reports cases by failed attempt date in IST. Only the shipments tile deduplicates AWBs. The funnel requires every prior stage. The headline recovery measure requires delivery after a verified recovery action. SLA includes cases contacted or already due. The command center averages elapsed time from ingestion to closure. Performance also reports the median from failure. Unit cost requires entries in all four expense categories for each case. The entries are operator estimates until reconciled with invoices.
 - Threat boundary covers shared Basic auth over TLS, webhook knowledge of a secret path plus AWB re-fetch, and high-entropy chat links. Treat links and request paths as sensitive. The public evaluation start route is for controlled tests and accepts a sandbox key, with a fresh open-event lookup. Invalid route shapes are rejected before a Blob mutation. The rate budget is per tenant in SQLite. It is not a distributed ingress quota. Add edge throttling, individual roles, signed callbacks, log filtering, retention and rotation before a real deployment. Timed-out leases expire after 125 seconds. A concurrent revision prevents stale snapshot commits. The TMS remains authoritative after a crash.
 
 ## Transitions

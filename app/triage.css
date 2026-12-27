@@ -557,3 +557,10 @@ article,
   border-left: 2px solid #6457df;
   padding-left: 8px;
 }
+
+.judgeBar{display:flex;align-items:center;gap:14px;padding:10px 24px;background:#192955;color:#fff;font-size:13px;flex-wrap:wrap}
+.judgeBar span{flex:1 1 260px;color:#e0e7ff;line-height:1.5}
+.judgeBar button{border:1px solid #8897bb;padding:7px 12px;border-radius:7px;font-weight:600;cursor:pointer;color:white}
+.judgeBar button:first-of-type{background:white;color:#192955}
+.judgeBar button:hover{box-shadow:0 0 0 2px #a9b6f6}
+@media(max-width:700px){.judgeBar{padding:12px;gap:8px}.judgeBar span{flex-basis:100%}}

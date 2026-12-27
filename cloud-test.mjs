@@ -83,6 +83,52 @@ try {
     (await fetch(base + "/api/chat", { method: "POST", body: "{}" })).status,
     415,
   );
+  const demo = (body) =>
+    fetch(base + "/api/judge", {
+      headers: { "Content-Type": "application/json" },
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  const first = await (await demo({ route: "overview" })).json();
+  assert.equal(first.payload.cases.length, 20);
+  assert.equal(first.payload.live, false);
+  const idDemo = first.payload.cases.find((c) => c.awb === "DEMO-1001").id;
+  const replyDemo = await (
+    await demo({
+      route: "case",
+      id: idDemo,
+      state: first.state,
+      data: { op: "reply", text: "STOP" },
+    })
+  ).json();
+  const savedDemo = await (
+    await demo({ route: "overview", state: replyDemo.state })
+  ).json();
+  assert.equal(
+    savedDemo.payload.cases.find((c) => c.id === idDemo).stage,
+    "Opted out",
+  );
+  const other = await (await demo({ route: "overview" })).json();
+  assert.equal(
+    (await demo({ route: "case", state: other.state, id: idDemo })).status,
+    404,
+  );
+  assert.equal(
+    (await demo({ route: "overview", state: "bad" + first.state })).status,
+    400,
+  );
+  for (const route of [
+    "sync",
+    "tick",
+    "eval/conversations",
+    "../sync",
+    "unlock",
+    "chat",
+  ])
+    assert.equal((await demo({ route, state: first.state })).status, 403);
+  console.log(
+    "Guest isolation, STOP, tamper rejection and blocked routes passed",
+  );
   const login = await fetch(base + "/api/unlock", {
     redirect: "manual",
     headers: {

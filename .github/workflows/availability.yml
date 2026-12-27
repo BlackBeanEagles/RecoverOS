@@ -1,0 +1,47 @@
+name: Public judging availability
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 * * 1,12 *'
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Check dashboard and isolated conversation without credentials
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict'
+          if (Date.now() >= Date.parse('2027-02-01T00:00:00Z')) {
+            console.log('Judging window ended')
+            process.exit(0)
+          }
+          const origin='https://recoveros-eta.vercel.app'
+          async function visit(path, data) {
+            const r=await fetch(origin+path,{
+              signal:AbortSignal.timeout(25000),redirect:'error',
+              ...(data && {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+            })
+            assert.equal(r.status,200)
+            return data ? r.json() : r.text()
+          }
+          for(let attempt=1;attempt<=3;attempt++){
+            try {
+              assert.match(await visit('/'), /RecoverOS/)
+              const {payload,state}=await visit('/api/judge',{route:'overview'})
+              assert.equal(payload.guest,true)
+              assert.equal(payload.live,false)
+              const row=payload.cases.find(c=>c.awb==='DEMO-1001')
+              const detail=await visit('/api/judge',{route:'case',id:row.id,state})
+              assert.ok(detail.payload.messages.length)
+              console.log('Guest dashboard and chat passed',payload.revision)
+              break
+            } catch(error) {
+              console.log('Attempt',attempt,error.name)
+              if(attempt===3)throw Error('Public demo unreachable or invalid')
+              await new Promise(resolve=>setTimeout(resolve,5000))
+            }
+          }
+          NODE
