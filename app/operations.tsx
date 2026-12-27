@@ -1,4 +1,5 @@
 "use client";
+import { deskFetch } from "./deskFetch";
 import { Button as Btn } from "./button";
 import { useState } from "react";
 import {
@@ -412,7 +413,7 @@ export function CaseReview({ detail, op, busy, src }: any) {
   async function replay(v: any) {
     let outcome = "Replay unavailable";
     try {
-      const res = await fetch("/api/replay" + src, {
+      const res = await deskFetch("/api/replay" + src, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: detail.cid, review: v.id }),

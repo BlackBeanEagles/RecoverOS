@@ -1,4 +1,5 @@
 "use client";
+import { deskFetch, guest, clearDemo } from "./deskFetch";
 import { useEffect, useState, useRef } from "react";
 import {
   LayoutDashboard,
@@ -159,7 +160,7 @@ function group(rows: Case[], key: (x: Case) => string) {
   })).sort((a, b) => b.value - a.value);
 }
 async function api(path: string, data?: any) {
-  const r = await fetch(
+  const r = await deskFetch(
     "/api/" + path,
     data
       ? {
@@ -219,7 +220,7 @@ export default function Home() {
   const sourceRef = useRef(source);
   sourceRef.current = source;
   useEffect(() => {
-    if (sessionStorage.getItem("recover-source") === "live") S("live");
+    if (!guest() && sessionStorage.getItem("recover-source") === "live") S("live");
     const shortcut = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -712,6 +713,17 @@ export default function Home() {
         </div>
       </aside>
       <main>
+        {(data?.guest || (notice && guest())) && (
+          <section className="judgeBar">
+            <strong>Interactive demo</strong>
+            <span>{workspace ? "Use Customer reply with sample details only. Try STOP to opt out." : "20 sample shipments · Changes stay in this tab. TMS writes are simulated."}</span>
+            {rows.length>0 && <button onClick={()=>{
+              const demo=rows.find(r=>r.awb==="DEMO-1001" && !r.closed) || rows.find(r=>r.contact&&!r.closed) || rows[0];
+              reset();nav(2,demo);P(0);U("reply");V("");
+            }}>Try a conversation →</button>}
+            <button onClick={clearDemo}>Reset demo</button>
+          </section>
+        )}
         <div className="top">
           <button onClick={() => M(true)}>
             <Menu />
@@ -764,7 +776,7 @@ export default function Home() {
                 W("");
               }}
             >
-              <option value="pilot">Pilot dataset</option>
+              <option value="pilot">{data?.guest ? "Demo shipments" : "Pilot dataset"}</option>
               <option disabled={!data?.live} value="live">
                 TMS sandbox
               </option>
@@ -796,7 +808,7 @@ export default function Home() {
               <h1>{tab === 0 ? "Command center" : names[tab]}</h1>
               <small>
                 {source === "pilot"
-                  ? "Pilot data · Simulated actions"
+                  ? data?.guest ? "Demo · Simulated writes" : "Pilot data · Simulated actions"
                   : "Sandbox · Actions update the test tenant"}{" "}
                 · IST {data?.source === source && " · Refreshed " + stamp(now)}
               </small>
@@ -990,7 +1002,7 @@ export default function Home() {
                         </small>
                       </div>
                       <div className="row">
-                        {!!c.contact && (
+                        {!!c.contact && !data?.guest && (
                           <a
                             className="text-violet-700"
                             target="_blank"

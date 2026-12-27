@@ -1,4 +1,5 @@
 "use client";
+import { deskFetch } from "./deskFetch";
 import { useEffect, useState } from "react";
 import {
   ArrowRight,
@@ -487,7 +488,7 @@ function QuickEvidence({ source, r }: { source: string; r: Case }) {
     if (!open) return;
     const controller = new AbortController();
     load(undefined);
-    fetch("/api/case?" + new URLSearchParams({ source, id: r.id }), {
+    deskFetch("/api/case?" + new URLSearchParams({ source, id: r.id }), {
       signal: controller.signal,
       cache: "no-store",
     })

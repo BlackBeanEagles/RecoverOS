@@ -65,10 +65,10 @@ CREATE INDEX IF NOT EXISTS act ON recovery_actions(state,updated);
 CREATE VIEW IF NOT EXISTS cases AS SELECT c.*,s.awb,s.id shipment,s.tenant,s.brand,s.city,s.mode,s.language,s.courier,s.status,n.reason,n.at,n.received,n.deadline,n.attempt FROM conversations c JOIN ndr_events n ON c.event=n.id JOIN shipments s ON s.id=n.shipment;`);
 }
 initialize();
-export function reopen(file: string) {
+export function reopen(file: string, isolated = false) {
   db = new DatabaseSync(file);
   initialize();
-  main = env.TMS_API_KEY ? tenant(env.TMS_API_KEY) : "";
+  main = !isolated && env.TMS_API_KEY ? tenant(env.TMS_API_KEY) : "";
 }
 const key = () => {
   if (!env.APP_SECRET || env.APP_SECRET.length < 32)

@@ -7,6 +7,7 @@ import { gzipSync, gunzipSync } from "node:zlib";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { db, reopen, seed, one, env } from "./db.ts";
 import { handler } from "./server.ts";
+import { judge } from "./judge.ts";
 import { tick } from "./workflow.ts";
 
 // A single compressed private snapshot for a small challenge tenant.
@@ -82,13 +83,14 @@ async function serve(req: IncomingMessage, res: ServerResponse) {
           "." +
           sign(until) +
           "; Path=/; Max-Age=1800; Secure; HttpOnly; SameSite=Strict",
-        Location: "/",
+        Location: "/?ops=1",
         "Cache-Control": "no-store",
       });
       res.end();
       return;
     }
   }
+  if (path === "/api/judge") return judge(req, res);
   const remote =
     (req.method === "POST" &&
       cfg.ENABLE_EVAL === "1" &&
