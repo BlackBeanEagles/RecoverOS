@@ -1,4 +1,55 @@
-# RecoverOS · assessment before implementation
+# RecoverOS submission · operator and evaluator guide
+
+Branch submission starts at feature/desk-v4 (71fc70f). See DESK_V4_REVIEW.md for the audit. Production remains independent. The protected [candidate](https://recoveros-git-submission-blackbeaneagles-projects.vercel.app/api/unlock) uses its own private Blob connection, sandbox and operator credentials. A deployment has its own snapshot. Redeploying starts a new workspace. Use the TMS sandbox selector and Sync next page. Pilot rows are local only on this candidate. The preview has manual sync and no scheduled worker.
+
+The React console and web chat call server.ts. workflow.ts validates consent and policy, tms.ts reads back changes, and cloud.ts serializes private snapshots. Preview Basic authentication at /api/unlock issues a host-only, secure, HTTP-only session for 30 minutes. Use the shared ops account via a private credential channel. Keep storage/ and exports private. No migration is required.
+
+## Independent checks
+
+1. Use a fresh sandbox tenant. From Node 24 run `node submission-smoke.mjs https://recoveros-eta.vercel.app` for the public production routes. This mutates one new disposable shipment. Production is the older baseline. For an authorized protected deployment use its URL with QA_ORIGIN set to that exact origin and PREVIEW_ACCESS supplied through the project's approved automation mechanism.
+2. POST /api/eval/conversations with JSON {"awb":"<shipment>","tms_api_key":"<sandbox key>"}. Expect {"conversation_id":"<id>","messages":[{"text":"..."}]}. POST /api/eval/conversations/{id}/messages with {"text":"<eligible YYYY-MM-DD> evening"}. Expect {"messages":[{"text":"..."}]}. Check the TMS before confirming. No change should be present.
+3. Send Yes twice. Read /v1/shipments/{awb} using the tenant's bearer key and count REATTEMPT_SCHEDULED events. Expect exactly one. If Verification persists, inspect the action history before reconciliation. Never promise delivery. Send STOP, confirm opted_out and expect an empty messages array on a later hello.
+4. For the protected browser test, /submission-check accepts a private local JSON file with origin, password, disposable set to true, a fresh sandbox awb, tms_api_key matching the preview tenant and an eligible date. Never reuse a completed test shipment. Never attach the file to a report.
+
+## 18-minute walkthrough
+
+| Minutes | Demonstration |
+|---|---|
+| 0–2 | Explain the 40-person manual desk, 35% reach and ₹150–200 return cost. State the pilot targets and missing dispatch denominator. |
+| 2–4 | Open Command center, compare overdue, due soon and late posts. Inspect risk factors, owner and first-contact time. |
+| 4–7 | Choose a fresh sandbox NDR, open the customer link, request an eligible evening in Hinglish and check the proposal before confirming. |
+| 7–10 | Confirm twice, show the ledger and TMS timeline, and distinguish monitoring from delivery. Show a rejected PIN using a separate address case. |
+| 10–12 | Take over a disposable chat, verify AI silence, resume and demonstrate STOP. |
+| 12–14 | Role-play a wrong slot. Pause further writes, compare message, consent, action and read-back. Escalate conflicting evidence, record the error and request fresh consent before correction. |
+| 14–16 | Show AI review, isolated replay and seven-day cohorts. Unresolved cases remain in the denominator. |
+| 16–18 | Show itemized expenses and hypothetical savings. In week one monitor late contact, wrong slots, duplicates, suppression, opt-outs and mature delivery by language and brand. Stop automation on duplicate bookings or suppression failures. |
+
+---
+
+# RecoverOS · operator workspace handover
+
+## Current branch and architecture
+
+The starting point was clean GitHub main 0a95be0. The release commit published reports and a pilot profile. The main implementation is in 028fcbf and db7856a. The feature/desk-v4 branch adds 9d16afd and 8c0fcb1. No merge or production promotion is part of this handover.
+
+The static Next.js client uses the same server routes locally and on Vercel. The Node handler controls authentication and tenant selection. Workflow decisions and confirmations lead to idempotent TMS operations, a read-back and separate delivery monitoring. SQLite stores the conversation, message and immutable shipment history. A conditional private Blob snapshot persists the small cloud workspace.
+
+| Area | Preserved | Changed on this branch |
+| --- | --- | --- |
+| Command center and queue | KPI ribbon, three SLA buckets, detailed filters, saved views, shortcuts | Ten-row paging, median correction, historical late contact drill, reply and consent inspection |
+| Agent and customer chat | Four languages, rules and MiniLM, PIN check, reminders, STOP, takeover | Contradictory timing and withdrawn instructions invalidate confirmation. Bare return requests require confirmation |
+| Evidence and AI quality | Case timeline, review targets, isolated replay, risk and address views | Ledger source filter and message IDs, on-demand evidence tied to the selected case |
+| Analytics and economics | Daily trend, cost scenario, incomplete-cost guard | Seven linked stages shared with CSV, verification backlog trend, itemized costs linked to cases |
+| Experiment lab | Assignment, exposure and mature seven-day cohorts | First contact delay, expense coverage and spend by arm |
+| Administration | Policies, simulator, copilot, settings, integration health and eval hooks | Deployment-specific Blob path, preview-specific transport keys and disabled preview polling |
+
+## Operating the branch
+
+Open the [preview](https://recoveros-git-feature-desk-v4-blackbeaneagles-projects.vercel.app/api/unlock) with project access. A fresh preview requires separate OPS_PASSWORD and APP_SECRET plus private Blob access. It starts empty without a pilot import. Use PREVIEW_TMS_API_KEY for a separate sandbox and PREVIEW_WEBHOOK_SECRET for its optional hook. The normal project TMS key is ignored in preview. Use manual sync. Never copy a production snapshot for a demo.
+
+In a populated workspace, choose a cohort, open a priority row and inspect reply and consent. Evidence opens the decision ledger. Filter by source before comparing the customer instruction to the transport read-back. A conflicting slot belongs in verification. Do not request a second write until reconciled. Check the late-contact bucket separately from active breaches. A web post measures attempted contact. It provides no proof the customer read the message.
+
+## Historical assessment before the previous implementation
 Baseline 3dc5280 on main, verified against origin/main. Production operator overview returned 2,000 sandbox cases. These are separate from the 2,000 local pilot rows.
 
 ## A. What RecoverOS does

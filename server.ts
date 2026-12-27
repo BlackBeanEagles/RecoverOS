@@ -183,10 +183,15 @@ export async function handler(
  (SELECT state FROM recovery_actions WHERE cid=c.id ORDER BY at DESC LIMIT 1) execution,
  json_extract(s.body,'$.modelMs') modelMs,coalesce(d.intent,json_extract(s.body,'$.intent')) detected,
  EXISTS(SELECT 1 FROM human_assignments WHERE cid=c.id AND owner!='Assistant') intervened,
+ (SELECT count(DISTINCT category) FROM recovery_metrics WHERE cid=c.id AND category IN ('Model','Messaging','Human','Voice')) costCategories,
  (SELECT sum(cost) FROM recovery_metrics WHERE cid=c.id) cost,
  (SELECT count(*) FROM messages WHERE cid=c.id AND actor!='Customer') sent
 ,d.intent,d.lang,d.flag,d.ms,d.engine,v.verdict,x.experiment,x.exposed,x.arm,
  EXISTS(SELECT 1 FROM decisions WHERE cid=c.id AND flag='Disputed attempt') disputed,
+ (SELECT max(id) FROM messages WHERE cid=c.id AND actor='Customer') lastMessage,
+ EXISTS(SELECT 1 FROM decisions WHERE cid=c.id AND intent IN ('reattempt','address_update','prepaid')) actionable,
+ EXISTS(SELECT 1 FROM shipment_timeline WHERE cid=c.id AND event='Customer confirmed' AND evidence IN ('address','payment-mode','reattempt')) confirmed,
+ EXISTS(SELECT 1 FROM recovery_actions a WHERE a.cid=c.id AND a.kind IN ('address','payment-mode','reattempt') AND (a.state='Verified' OR EXISTS(SELECT 1 FROM action_attempts b WHERE b.action=a.id AND b.result='Accepted'))) acknowledged,
  EXISTS(SELECT 1 FROM recovery_actions WHERE cid=c.id AND state='Verified' AND kind IN ('address','payment-mode','reattempt')) accepted
  FROM cases c JOIN conversation_states s ON s.cid=c.id LEFT JOIN decisions d ON d.id=(SELECT max(id) FROM decisions WHERE cid=c.id)
  LEFT JOIN reviews v ON v.id=(SELECT max(id) FROM reviews WHERE cid=c.id)
@@ -218,7 +223,7 @@ export async function handler(
         ),
         job: one("SELECT * FROM background_jobs WHERE id='poll'"),
         costs: all(
-          "SELECT m.cid,m.category,m.cost FROM recovery_metrics m JOIN cases c ON c.id=m.cid WHERE c.tenant=?",
+          "SELECT m.id,m.at,m.cid,m.category,m.cost FROM recovery_metrics m JOIN cases c ON c.id=m.cid WHERE c.tenant=? ORDER BY m.id DESC",
           t,
         ),
       });
@@ -299,8 +304,12 @@ export async function handler(
           "SELECT * FROM shipment_timeline WHERE cid=? ORDER BY id DESC",
           id,
         ),
+        attempts: all(
+          "SELECT b.action,b.at,b.result FROM action_attempts b JOIN recovery_actions a ON b.action=a.id WHERE a.cid=? ORDER BY b.id",
+          id,
+        ),
         actions: all(
-          "SELECT kind,state,at FROM recovery_actions WHERE cid=?",
+          "SELECT id,kind,state,at,updated FROM recovery_actions WHERE cid=? ORDER BY at DESC",
           id,
         ),
       });

@@ -166,7 +166,7 @@ export function language(s: string, l = "en") {
   return l === "unknown" ? "en" : l;
 }
 export const stop = (s: string) =>
-  /^(?:please\s+)?(?:stop(?:\s+(?:all\s+)?(?:messages?|messaging|texting|contacting|notifications?)(?: me)?)?|stop (?:bhejna|message) band karo|unsubscribe|opt[ -]?out|do not contact me|don'?t message me|message mat (?:karo|bhejo)|मैसेज बंद करो|संदेश बंद करें|செய்திகள் வேண்டாம்)[.! ,]*$/i.test(
+  /^(?:stop[,\s]+(?:please|now|and (?:do not|don.t) contact me)|(?:please )?(?:stop contacting|stop texting|stop messaging|don.t contact|do not message) me|(?:please\s+)?(?:stop(?:\s+(?:all\s+)?(?:messages?|messaging|texting|contacting|notifications?)(?: me)?)?|stop (?:bhejna|message) band karo|unsubscribe|opt[ -]?out|do not contact me|don'?t message me|message mat (?:karo|bhejo)|मैसेज बंद करो|संदेश बंद करें|செய்திகள் வேண்டாம்))[.! ,।]*$/i.test(
     s.trim(),
   );
 export const day = (n: number, now = Date.now()) =>
@@ -295,7 +295,7 @@ export async function decide(
     );
   }
   if (
-    /don.t (?:return|reschedule)|do not (?:return|reschedule)|changed my mind|forget that|hold on|wait a minute|not sure|don't want to cancel|don’t want to cancel|कल नहीं|kal nahi|never mind|मत भेजो/.test(
+    /(?:don.t|do not|never|please don.t) (?:send|deliver|ship|bring|reattempt)|(?:don.t|do not) want (?:it )?(?:delivered|sent)|(?:not|except) (?:today|morning|evening|afternoon)|(?:morning|afternoon|evening) (?:nahi|mat)|(?:kal|parso) mat|भेजना मत|मत भेजना|அனுப்ப வேண்டாம்|don.t (?:return|reschedule)|do not (?:return|reschedule)|changed my mind|forget that|hold on|wait a minute|not sure|don't want to cancel|don’t want to cancel|कल नहीं|kal nahi|never mind|मत भेजो/.test(
       s,
     )
   ) {
@@ -381,7 +381,7 @@ export async function decide(
     return reply("clarify", "clarify");
   }
   const refuse =
-    /never ordered|didn.t order|did not order|not ordered|cancel|don.t want|do not want|return (it|this|the)|refuse|wapas|nahi chahiye|nahi kiya|वापस|रद्द|नहीं चाहिए|ரத்து|வேண்டாம்/.test(
+    /never ordered|didn.t order|did not order|not ordered|cancel|don.t want|do not want|^(?:please )?return[.! ]*$|return (it|this|the)|refuse|wapas|nahi chahiye|nahi kiya|वापस|रद्द|नहीं चाहिए|ரத்து|வேண்டாம்/.test(
       s,
     );
   const delivery =
@@ -391,7 +391,9 @@ export async function decide(
   if (
     refuse &&
     delivery &&
-    /tomorrow|today|kal\b|parso|instead|but|लेकिन/.test(s)
+    /tomorrow|today|kal\b|parso|instead|but|लेकिन|நாளை|कल|परसों|morning|evening|afternoon/.test(
+      s,
+    )
   ) {
     a.fields = {};
     return reply("clarify", "clarify");
@@ -532,11 +534,15 @@ export async function decide(
     .map((re, i) => (re.test(s) ? ["morning", "afternoon", "evening"][i] : ""))
     .filter(Boolean);
   if (
+    /\b(?:maybe|perhaps|possibly|unsure|not sure|either|next week|monday|tuesday|wednesday|thursday|friday|saturday)\b|\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b|शायद|ஒருவேளை/i.test(
+      s,
+    ) ||
     dates.length > 1 ||
     slots.length > 1 ||
     /sunday|रविवार|ஞாயிறு|next week|next month|after \d days/.test(s)
   ) {
     a.fields = {};
+    a.proposal = undefined;
     return reply("clarify", "invalid");
   }
   if (

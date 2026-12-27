@@ -82,10 +82,10 @@ export async function lookup(t: string, awb: string) {
 export function matches(kind: string, p: any, s: any) {
   switch (kind) {
     case "reattempt":
-      return s.next_attempt?.date === p.date && s.next_attempt?.slot === p.slot;
+      return !!p.date && !!p.slot && !!s.next_attempt && s.next_attempt.date === p.date && s.next_attempt?.slot === p.slot;
     case "address":
       return ["line1", "city", "pincode", "landmark"].every(
-        (k) => s.address?.[k] === p[k],
+        (k) => typeof p[k]==="string" && s.address?.[k] === p[k],
       );
     case "payment-mode":
       return ["PREPAID", "PREPAID_PENDING"].includes(s.payment_mode);
@@ -106,11 +106,13 @@ export async function write(
   record: (s: string) => void,
   send = api,
   recover = false,
+  canResubmit = () => true,
 ) {
   const url = "/shipments/" + encodeURIComponent(awb);
   let answer: any;
   for (let i = 0; i < 3; i++) {
     if (!recover || i > 0) {
+      if (i > 0 && !canResubmit()) return { state: "Conflict" };
       record("Submitted");
       try {
         answer = await send(t, url + "/" + kind, p, id);
@@ -139,6 +141,7 @@ export async function write(
     if (
       current.opted_out ||
       current.status === "DELIVERED" ||
+      (kind !== "opt-out" && /^RTO/.test(current.status)) ||
       (kind === "reattempt" && current.next_attempt)
     )
       return { state: "Conflict" };

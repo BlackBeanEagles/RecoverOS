@@ -4,6 +4,20 @@ import { Button as Btn } from "./button";
 import { mean, stats, duration, segments, score, ratio } from "./metrics";
 import { RiskDetails } from "./operations";
 import type { Case } from "./page";
+function interval(k: number, n: number) {
+  if (!n) return "—";
+  const z = 1.96,
+    p = k / n,
+    d = 1 + (z * z) / n,
+    m = (p + (z * z) / (2 * n)) / d,
+    h = (z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n))) / d;
+  return (
+    Math.max(0, 100 * (m - h)).toFixed(1) +
+    "–" +
+    Math.min(100, 100 * (m + h)).toFixed(1) +
+    "%"
+  );
+}
 export function Policies({ data, act, busy }: any) {
   return (
     <>
@@ -207,10 +221,14 @@ export function Lab({ f, now, source, data, act, src, busy, fmt }: any) {
                     "Verified ≤7d",
                     "Unresolved at 7d",
                     "Yield at 7d",
+                    "95% interval",
                     "Opt-out",
                     "SLA",
                     "Response",
+                    "Avg first post",
                     "Avg resolve",
+                    "Expense coverage",
+                    "Recorded INR",
                     "Cost / rescue",
                     "Human cases",
                   ].map((k) => (
@@ -255,6 +273,7 @@ export function Lab({ f, now, source, data, act, src, busy, fmt }: any) {
                         delivered.length,
                         missing.length,
                         ratio(delivered.length, mature.length),
+                        interval(delivered.length, mature.length),
                         ratio(
                           rows.filter((r: Case) => r.stage === "Opted out")
                             .length,
@@ -262,7 +281,26 @@ export function Lab({ f, now, source, data, act, src, busy, fmt }: any) {
                         ),
                         show(x.sla),
                         show(x.response),
+                        duration(
+                          mean(
+                            rows
+                              .filter((r: Case) => r.contact)
+                              .map(
+                                (r: Case) =>
+                                  Math.max(0, r.contact - r.at) / 60000,
+                              ),
+                          ),
+                        ),
                         duration(x.minutes),
+                        ratio(x.coverage, rows.length),
+                        x.coverage
+                          ? rows
+                              .reduce(
+                                (s: number, r: Case) => s + (r.cost || 0),
+                                0,
+                              )
+                              .toFixed(2)
+                          : "—",
                         x.per,
                         x.manual,
                       ].map((v, i) => (
@@ -279,8 +317,11 @@ export function Lab({ f, now, source, data, act, src, busy, fmt }: any) {
             of assignment across all assignments aged seven days. Unresolved
             includes missing outcomes. Other measures cover all assignments.
             Exposure records the policy decision for each arm. Older studies may
-            include enrollment as exposure. Descriptive only, no significance
-            test.
+            include enrollment as exposure. Seven-day yield includes all mature
+            assignments, even unresolved ones. First post uses contacted cases
+            and time since failure. Expenses and response describe the full arm
+            to date. Small groups can fluctuate widely. Wilson intervals
+            describe each arm independently. No significance test.
           </small>
         </article>
       ))}

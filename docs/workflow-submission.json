@@ -1,0 +1,11 @@
+{
+  "adapter": "In-memory TMS fixture, lost first responses on every fifth dialogue with a write",
+  "conversations": 300,
+  "submitted": 224,
+  "verified": 224,
+  "duplicate": 0,
+  "handovers": 21,
+  "stops": 15,
+  "costPerConversation": null,
+  "failures": []
+}

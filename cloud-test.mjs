@@ -4,11 +4,15 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { mkdirSync } from "node:fs";
 mkdirSync("storage", { recursive: true });
+process.env.VERCEL_ENV = "preview";
+process.env.VERCEL_DEPLOYMENT_ID = "isolated";
 process.env.RECOVER_CLOUD = "1";
 process.env.APP_SECRET = randomUUID();
 process.env.OPS_PASSWORD = randomUUID();
 process.env.BLOB_READ_WRITE_TOKEN = "test";
-delete process.env.TMS_API_KEY;
+process.env.TMS_API_KEY = "must-never-be-used";
+delete process.env.PREVIEW_TMS_API_KEY;
+process.env.ENABLE_EVAL = "0";
 await build({
   entryPoints: ["cloud.ts"],
   outfile: "storage/cloud-test.mjs",
@@ -26,8 +30,8 @@ await build({
         b.onLoad({ filter: /.*/, namespace: "mock" }, () => ({
           contents: `
  let bytes=null,etag=0
- export async function get(){return bytes?{statusCode:200,headers:new Headers({'content-encoding':'br'}),blob:{etag:'W/'+etag},stream:new Response(bytes).body}:null}
- export async function put(name,b,o){if(bytes&&o.ifMatch!==String(etag))throw Error('Conflict');bytes=Buffer.from(b);return {etag:String(++etag)}}
+ export async function get(name){if(bytes&&globalThis.expireFixture){bytes.writeDoubleBE(Date.now()-100,0);globalThis.expireFixture=false;etag++}if(name!=="recoveros/preview/isolated.sqlite.gz")throw Error("Namespace");return bytes?{statusCode:200,headers:new Headers({'content-encoding':'br'}),blob:{etag:'W/'+etag},stream:new Response(bytes).body}:null}
+ export async function put(name,b,o){if(globalThis.conflictFixture){globalThis.conflictFixture=false;etag++;throw Error('competing writer')}if(name!=="recoveros/preview/isolated.sqlite.gz")throw Error("Namespace");if(bytes&&o.ifMatch!==String(etag))throw Error('Conflict');bytes=Buffer.from(b);return {etag:String(++etag)}}
  `,
         }));
       },
@@ -58,12 +62,63 @@ try {
     401,
   );
   assert.equal((await call("chat/history", { id: randomUUID() })).status, 404);
+  assert.equal(
+    (await fetch(base + "/api/eval/conversations", { method: "POST" })).status,
+    401,
+  );
+  assert.equal(
+    (
+      await fetch(base + "/api/chat", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: "https://invalid.example",
+        },
+        body: "{}",
+      })
+    ).status,
+    403,
+  );
+  assert.equal(
+    (await fetch(base + "/api/chat", { method: "POST", body: "{}" })).status,
+    415,
+  );
+  const login = await fetch(base + "/api/unlock", {
+    redirect: "manual",
+    headers: {
+      Authorization:
+        "Basic " +
+        Buffer.from("ops:" + process.env.OPS_PASSWORD).toString("base64"),
+    },
+  });
+  assert.equal(login.status, 302);
+  const session = login.headers.get("set-cookie");
+  assert.match(session, /Secure; HttpOnly; SameSite=Strict/);
+  const cookie = session.split(";")[0];
+  assert.equal(
+    (await fetch(base + "/api/overview", { headers: { cookie: cookie + "0" } }))
+      .status,
+    401,
+  );
+  assert.equal(
+    (await fetch(base + "/api/overview", { headers: { cookie } })).status,
+    200,
+  );
   const res = await call("overview");
   assert.equal(res.status, 200);
   const r = await res.json();
+  assert.equal(r.poll, false);
+  assert.equal(
+    (await (await call("overview?source=live")).json()).cases.length,
+    0,
+  );
   if (r.cases.length) {
     const id = r.cases[0].id;
+    globalThis.expireFixture = true;
+    globalThis.conflictFixture = true;
     assert.equal((await call("case?id=" + id, { op: "start" })).status, 200);
+    assert.equal(globalThis.expireFixture, false);
+    assert.equal(globalThis.conflictFixture, false);
     const chat = await (await call("chat", { id })).json();
     assert.equal(chat.messages.length, 1);
     assert.equal((await call("case?source=live&id=" + id)).status, 404);

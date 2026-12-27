@@ -9,7 +9,16 @@ import {
 } from "node:crypto";
 export const uid = randomUUID,
   hash = (s: string) => createHash("sha256").update(s).digest("hex");
-export const env = process.env;
+// Never use a shared live tenant or its webhook from a branch deployment.
+export const env =
+  process.env.VERCEL_ENV === "preview"
+    ? ({
+        ...process.env,
+        TMS_API_KEY: process.env.PREVIEW_TMS_API_KEY,
+        WEBHOOK_SECRET: process.env.PREVIEW_WEBHOOK_SECRET,
+        POLL: "0",
+      } as NodeJS.ProcessEnv)
+    : process.env;
 const path = env.DB_PATH || "storage/recovery.sqlite";
 if (!env.RECOVER_CLOUD) mkdirSync("storage", { recursive: true });
 export let db = new DatabaseSync(env.RECOVER_CLOUD ? ":memory:" : path);
